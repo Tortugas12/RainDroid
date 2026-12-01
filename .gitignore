@@ -6,6 +6,7 @@ captures/
 .externalNativeBuild/
 .cxx/
 *.apk
+!apk/RainDroid-debug.apk
 *.ap_
 *.aab
 *.dex

@@ -1,0 +1,261 @@
+package com.raindroid.app.widget
+
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
+import androidx.glance.testing.unit.hasText
+import com.raindroid.app.core.design.BuiltInSkinPacks
+import com.raindroid.app.core.design.CardStyleOverride
+import com.raindroid.app.core.design.MeterStyle
+import com.raindroid.app.core.design.SurfaceStyle
+import com.raindroid.app.data.db.ChecklistItem
+import com.raindroid.app.data.db.DeckItemType
+import com.raindroid.app.data.db.FolderPresentationMode
+import com.raindroid.app.data.prefs.AppPreferencesSnapshot
+import com.raindroid.app.data.repo.DailyForecastDay
+import com.raindroid.app.data.repo.DeviceTelemetrySnapshot
+import com.raindroid.app.data.repo.WeatherSnapshot
+import com.raindroid.app.media.AudioSource
+import com.raindroid.app.media.MediaTrackState
+import com.raindroid.app.media.SleepTimerState
+import com.raindroid.app.widget.modules.GlanceFolderDisplay
+import com.raindroid.app.widget.modules.GlanceFolderItemDisplay
+import com.raindroid.app.widget.modules.GlanceNoteDisplay
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RainDroidGlanceWidgetTest {
+
+    private val sampleTelemetry = DeviceTelemetrySnapshot(
+        batteryPercent = 82,
+        isCharging = false,
+        ramUsedPercent = 54,
+        ramUsedGb = 4.3f,
+        ramTotalGb = 8.0f,
+        storageUsedPercent = 41,
+        storageFreeGb = 128.0f,
+        storageTotalGb = 256.0f,
+        networkLabel = "Wi-Fi",
+    )
+
+    private val sampleWeather = WeatherSnapshot(
+        locationLabel = "Seattle, WA",
+        latitude = 47.6,
+        longitude = -122.3,
+        currentTempC = 14.0,
+        weatherCode = 2,
+        isDay = true,
+        conditionLabel = "Partly Cloudy",
+        daily = listOf(
+            DailyForecastDay("2026-12-01", 2, 16.0, 9.0),
+            DailyForecastDay("2026-12-02", 61, 13.0, 8.0),
+            DailyForecastDay("2026-12-03", 0, 17.0, 10.0),
+        ),
+        fetchedAtEpochMs = 1_700_000_000L,
+    )
+
+    private val sampleNote = GlanceNoteDisplay(
+        id = "note_1",
+        title = "Ship List",
+        body = "",
+        checklist = listOf(
+            ChecklistItem("c1", "Verify Glance 1.2.0", false),
+            ChecklistItem("c2", "Export skin pack", true),
+        ),
+    )
+
+    private val sampleFolder = GlanceFolderDisplay(
+        folderId = "fld_deck",
+        name = "Quick Deck",
+        iconName = "widget_drawer",
+        tintHex = "#38BDF8",
+        presentationMode = FolderPresentationMode.POPUP_OVERLAY,
+        items = listOf(
+            GlanceFolderItemDisplay("i1", DeckItemType.APP, "Spotify", packageName = "com.spotify.music"),
+            GlanceFolderItemDisplay("i2", DeckItemType.SHORTCUT, "GitHub", shortcutUri = "https://github.com"),
+        ),
+    )
+
+    private fun buildSnapshot(
+        archetype: WidgetArchetype,
+        surfaceStyle: SurfaceStyle,
+        canvasSpec: GridCanvasSpec,
+        meterStyle: MeterStyle = MeterStyle.LINEAR_BAR,
+    ): WidgetRenderSnapshot {
+        val pack = when (surfaceStyle) {
+            SurfaceStyle.FRAMELESS -> BuiltInSkinPacks.obsidianHud
+            else -> BuiltInSkinPacks.frostedGlassDeck
+        }
+        return WidgetRenderSnapshot(
+            config = DecodedWidgetConfig(
+                appWidgetId = 7,
+                displayName = archetype.defaultDisplayName,
+                archetype = archetype,
+                canvasSpec = canvasSpec,
+                themeTokens = pack.themeTokens.copy(meterStyle = meterStyle),
+                containerSurfaceStyle = surfaceStyle,
+                profileId = "default",
+                showSettingsGear = true,
+                updatedAtEpochMs = 1_700_000_000L,
+            ),
+            preferences = AppPreferencesSnapshot(weatherUseCelsius = true),
+            weather = sampleWeather,
+            calendarEvents = emptyList(),
+            hasCalendarPermission = true,
+            mediaTrack = MediaTrackState(
+                source = AudioSource.SPOTIFY,
+                sourcePackage = AudioSource.SPOTIFY.packageName,
+                title = "Neon Rain",
+                artist = "Synthwave Collective",
+                isPlaying = true,
+                positionMs = 45_000L,
+                durationMs = 180_000L,
+                supportsShuffle = true,
+                supportsLike = true,
+                hasActiveSession = true,
+            ),
+            sleepTimer = SleepTimerState(),
+            notifications = emptyList(),
+            notificationListenerConnected = true,
+            notes = listOf(sampleNote),
+            folders = mapOf(sampleFolder.folderId to sampleFolder),
+            telemetry = sampleTelemetry,
+            bitmaps = WidgetHoistedBitmaps(),
+        )
+    }
+
+    @Test
+    fun rendersFramelessObsidianHudWithCircularGaugeFallbackAndMedia() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(340.dp, 260.dp))
+        val snapshot = buildSnapshot(
+            archetype = WidgetArchetype.FULL_DECK,
+            surfaceStyle = SurfaceStyle.FRAMELESS,
+            canvasSpec = BuiltInSkinPacks.obsidianHud.sampleCanvasSpec,
+            meterStyle = MeterStyle.CIRCULAR_GAUGE,
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = snapshot, expandedFolderId = null)
+        }
+        onNode(hasText("Neon Rain")).assertExists()
+        onNode(hasText("Partly Cloudy")).assertExists()
+        onNode(hasText("BAT 82%")).assertExists()
+    }
+
+    @Test
+    fun rendersFrostedGlassModularGridWithLinearMetersAndInteractiveChecklist() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(360.dp, 260.dp))
+        val canvas = GridCanvasSpec(
+            columnsPhone = 4,
+            tiles = listOf(
+                GridTileSpec(
+                    id = "t_tel",
+                    moduleType = WidgetModuleType.TELEMETRY,
+                    col = 0,
+                    row = 0,
+                    colSpan = 2,
+                    rowSpan = 1,
+                    styleOverride = CardStyleOverride(meterStyle = MeterStyle.LINEAR_BAR),
+                ),
+                GridTileSpec(
+                    id = "t_notes",
+                    moduleType = WidgetModuleType.NOTES,
+                    col = 2,
+                    row = 0,
+                    colSpan = 2,
+                    rowSpan = 1,
+                ),
+            ),
+        )
+        val snapshot = buildSnapshot(
+            archetype = WidgetArchetype.MODULAR_GRID,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = canvas,
+            meterStyle = MeterStyle.LINEAR_BAR,
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = snapshot, expandedFolderId = null)
+        }
+        onNode(hasText("Verify Glance 1.2.0")).assertExists()
+        onNode(hasText("Export skin pack")).assertExists()
+        onNode(hasText("82%")).assertExists()
+    }
+
+    @Test
+    fun rendersSmartFolderTile() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(240.dp, 110.dp))
+        val folderSnap = buildSnapshot(
+            archetype = WidgetArchetype.SMART_FOLDER_TILE,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = GridCanvasSpec(
+                tiles = listOf(GridTileSpec("f1", WidgetModuleType.SMART_FOLDER, 0, 0, 2, 1, folderId = "fld_deck")),
+            ),
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = folderSnap, expandedFolderId = null)
+        }
+        onNode(hasText("Quick Deck")).assertExists()
+    }
+
+    @Test
+    fun rendersCommandPill() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(240.dp, 80.dp))
+        val cmdSnap = buildSnapshot(
+            archetype = WidgetArchetype.COMMAND_PILL,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = GridCanvasSpec(
+                tiles = listOf(GridTileSpec("c1", WidgetModuleType.COMMAND_PILL, 0, 0, 4, 1)),
+            ),
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = cmdSnap, expandedFolderId = null)
+        }
+        onNode(hasText("Search apps, folders, math…")).assertExists()
+    }
+
+    @Test
+    fun rendersEmptyCanvasState() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(240.dp, 110.dp))
+        val emptySnap = buildSnapshot(
+            archetype = WidgetArchetype.FULL_DECK,
+            surfaceStyle = SurfaceStyle.FRAMELESS,
+            canvasSpec = GridCanvasSpec(tiles = emptyList()),
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = emptySnap, expandedFolderId = null)
+        }
+        onNode(hasText("Tap to customize Main HUD")).assertExists()
+    }
+
+    @Test
+    fun allActionCallbacksHavePublicZeroArgConstructors() {
+        val callbacks: List<Class<out ActionCallback>> = listOf(
+            LaunchAppActionCallback::class.java,
+            OpenShortcutActionCallback::class.java,
+            ToggleChecklistItemActionCallback::class.java,
+            ToggleInlineFolderActionCallback::class.java,
+            OpenSmartFolderPopupActionCallback::class.java,
+            MediaTransportActionCallback::class.java,
+            CycleSleepTimerActionCallback::class.java,
+            SwitchMediaSourceActionCallback::class.java,
+            OpenWidgetCanvasActionCallback::class.java,
+            OpenCommandPaletteActionCallback::class.java,
+            OpenClockAppActionCallback::class.java,
+            OpenCalendarAppActionCallback::class.java,
+        )
+        callbacks.forEach { clazz ->
+            val instance = clazz.getDeclaredConstructor().newInstance()
+            assertNotNull("Zero-arg constructor failed for ${clazz.simpleName}", instance)
+            assertTrue(clazz.constructors.all { it.parameterCount == 0 })
+        }
+    }
+
+    @Test
+    fun adaptiveColumnCalculationScalesWithWidth() {
+        assertEquals(2, WidgetBitmapMemory.calculateAdaptiveColumnCount(widthDp = 120f))
+        assertEquals(3, WidgetBitmapMemory.calculateAdaptiveColumnCount(widthDp = 210f))
+        assertEquals(5, WidgetBitmapMemory.calculateAdaptiveColumnCount(widthDp = 360f, maxColumns = 5))
+    }
+}

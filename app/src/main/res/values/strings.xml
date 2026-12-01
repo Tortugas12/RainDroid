@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RainDroid</string>
+    <string name="share_pin_to_raindroid">Pin to RainDroid</string>
+    <string name="notification_listener_label">RainDroid Media &amp; Notification Sync</string>
+    <string name="qs_tile_command_palette">RainDroid Command</string>
+
+    <string name="widget_label_full_deck">RainDroid HUD Deck</string>
+    <string name="widget_desc_full_deck">Frameless or frosted multi-tile HUD for clock, weather, media, telemetry, notes, and folders.</string>
+
+    <string name="widget_label_modular_grid">RainDroid Modular Grid</string>
+    <string name="widget_desc_modular_grid">Customizable Rainmeter-style tile grid with per-card surfaces and circular gauges.</string>
+
+    <string name="widget_label_smart_folder">RainDroid Smart Folder</string>
+    <string name="widget_desc_smart_folder">Compact tile or dock that pops open a translucent folder with apps, shortcuts, and hidden widgets.</string>
+
+    <string name="widget_label_command_pill">RainDroid Command Pill</string>
+    <string name="widget_desc_command_pill">One-tap spotlight launcher for apps, smart folders, math, and quick notes.</string>
+
+    <string name="widget_fallback_title">RainDroid</string>
+    <string name="widget_fallback_subtitle">Tap to refresh widget configuration</string>
+</resources>

@@ -1,0 +1,108 @@
+package com.raindroid.app.widget.modules
+
+import androidx.annotation.DrawableRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
+import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Column
+import androidx.glance.layout.ColumnScope
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.layout.width
+import androidx.glance.text.FontFamily
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import com.raindroid.app.core.design.FontFamilyChoice
+import com.raindroid.app.core.design.HorizontalAlignChoice
+import com.raindroid.app.core.design.ResolvedCardAppearance
+import com.raindroid.app.core.design.SurfaceStyle
+
+fun Int.toGlanceColorProvider(): ColorProvider = ColorProvider(Color(this))
+
+fun FontFamilyChoice.toGlanceFontFamily(): FontFamily = when (this) {
+    FontFamilyChoice.SANS -> FontFamily.SansSerif
+    FontFamilyChoice.MONO -> FontFamily.Monospace
+    FontFamilyChoice.SERIF -> FontFamily.Serif
+    FontFamilyChoice.CONDENSED -> FontFamily.SansSerif
+}
+
+fun HorizontalAlignChoice.toGlanceHorizontalAlignment(): Alignment.Horizontal = when (this) {
+    HorizontalAlignChoice.START -> Alignment.Start
+    HorizontalAlignChoice.CENTER -> Alignment.CenterHorizontally
+    HorizontalAlignChoice.END -> Alignment.End
+}
+
+/**
+ * Unified Rainmeter-style tile container honoring FRAMELESS (0% fill, 0dp border),
+ * FROSTED_GLASS, SOLID_CARD, GRADIENT, per-card density, and header/icon visibility.
+ */
+@Composable
+fun RainGlanceTileContainer(
+    appearance: ResolvedCardAppearance,
+    defaultTitle: String,
+    @DrawableRes iconRes: Int,
+    modifier: GlanceModifier = GlanceModifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val pad = appearance.density.paddingDp.dp
+    val radius = appearance.cornerRadiusDp.dp
+    val isFrameless = appearance.surfaceStyle == SurfaceStyle.FRAMELESS
+
+    val surfaceModifier = if (isFrameless) {
+        modifier.padding(pad)
+    } else {
+        modifier
+            .cornerRadius(radius)
+            .background(Color(appearance.backgroundArgb))
+            .padding(pad)
+    }
+
+    Column(
+        modifier = surfaceModifier,
+        horizontalAlignment = appearance.horizontalAlignment.toGlanceHorizontalAlignment(),
+    ) {
+        if (appearance.showHeader) {
+            val headerTitle = appearance.customTitle?.takeIf { it.isNotBlank() } ?: defaultTitle
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (appearance.showIcons) {
+                    Image(
+                        provider = ImageProvider(iconRes),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
+                        modifier = GlanceModifier.size(14.dp),
+                    )
+                    Spacer(modifier = GlanceModifier.width(6.dp))
+                }
+                Text(
+                    text = headerTitle.uppercase(),
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = appearance.mutedTextArgb.toGlanceColorProvider(),
+                        fontSize = (10f * appearance.textScale.multiplier).sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                    ),
+                )
+            }
+            Spacer(modifier = GlanceModifier.height(4.dp))
+        }
+        content()
+    }
+}

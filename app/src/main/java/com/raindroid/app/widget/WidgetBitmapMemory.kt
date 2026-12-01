@@ -1,0 +1,166 @@
+package com.raindroid.app.widget
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.drawable.Drawable
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
+import com.raindroid.app.core.design.ColorMath
+import com.raindroid.app.data.repo.DeviceTelemetrySnapshot
+import kotlin.math.max
+
+/**
+ * Shared bitmaps hoisted ONCE inside provideGlance BEFORE provideContent so SizeMode.Exact
+ * deduplicates bitmaps across portrait/landscape sizes and stays well below the Android 17
+ * 6 * W * H RemoteViews bitmap memory cap.
+ */
+data class WidgetHoistedBitmaps(
+    val albumArt: Bitmap? = null,
+    val batteryGauge: Bitmap? = null,
+    val ramGauge: Bitmap? = null,
+    val storageGauge: Bitmap? = null,
+    val appIcons: Map<String, Bitmap> = emptyMap(),
+)
+
+object WidgetBitmapMemory {
+    const val MAX_APP_ICON_PX = 96
+    const val MAX_CIRCULAR_GAUGE_PX = 128
+    const val MAX_ALBUM_ART_PX = 192
+
+    /**
+     * Pure adaptive column calculator for Smart Folder and tile grids that adapts dynamically to width.
+     */
+    fun calculateAdaptiveColumnCount(
+        widthDp: Float,
+        minCellWidthDp: Float = 64f,
+        minColumns: Int = 2,
+        maxColumns: Int = 6,
+    ): Int {
+        if (widthDp <= 0f || minCellWidthDp <= 0f) return minColumns
+        return (widthDp / minCellWidthDp).toInt().coerceIn(minColumns, maxColumns)
+    }
+
+    fun downsampleBitmap(
+        source: Bitmap,
+        maxDimPx: Int,
+        opaque: Boolean = false,
+    ): Bitmap {
+        val longest = max(source.width, source.height).coerceAtLeast(1)
+        val scale = if (longest > maxDimPx) maxDimPx.toFloat() / longest.toFloat() else 1f
+        val targetW = (source.width * scale).toInt().coerceAtLeast(1)
+        val targetH = (source.height * scale).toInt().coerceAtLeast(1)
+        val resized = if (targetW != source.width || targetH != source.height) {
+            source.scale(targetW, targetH)
+        } else {
+            source
+        }
+        return if (opaque && resized.config != Bitmap.Config.RGB_565) {
+            resized.copy(Bitmap.Config.RGB_565, false) ?: resized
+        } else {
+            resized
+        }
+    }
+
+    fun renderAppIconBitmap(
+        context: Context,
+        packageName: String,
+        sizePx: Int = 72,
+    ): Bitmap? {
+        val capped = sizePx.coerceIn(24, MAX_APP_ICON_PX)
+        return runCatching {
+            val drawable: Drawable = context.packageManager.getApplicationIcon(packageName)
+            val bmp = createBitmap(capped, capped)
+            val canvas = Canvas(bmp)
+            drawable.setBounds(0, 0, capped, capped)
+            drawable.draw(canvas)
+            bmp
+        }.getOrNull()
+    }
+
+    /**
+     * Renders a crisp Rainmeter-style circular arc gauge to a downsampled Glance-safe Bitmap (<= 128px).
+     */
+    fun renderCircularArcGaugeBitmap(
+        percent: Int,
+        label: String,
+        accentArgb: Int,
+        textArgb: Int,
+        trackArgb: Int = ColorMath.withAlpha(textArgb, 0.18f),
+        sizePx: Int = 112,
+    ): Bitmap {
+        val capped = sizePx.coerceIn(48, MAX_CIRCULAR_GAUGE_PX)
+        val clampedPct = percent.coerceIn(0, 100)
+        val bmp = createBitmap(capped, capped)
+        val canvas = Canvas(bmp)
+
+        val stroke = capped * 0.095f
+        val pad = stroke * 0.85f
+        val rect = RectF(pad, pad, capped - pad, capped - pad)
+
+        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = stroke
+            strokeCap = Paint.Cap.ROUND
+            color = trackArgb
+        }
+        canvas.drawArc(rect, 135f, 270f, false, trackPaint)
+
+        val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = stroke
+            strokeCap = Paint.Cap.ROUND
+            color = accentArgb
+        }
+        val sweep = (clampedPct / 100f) * 270f
+        if (sweep > 0.5f) {
+            canvas.drawArc(rect, 135f, sweep, false, progressPaint)
+        }
+
+        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textArgb
+            textAlign = Paint.Align.CENTER
+            textSize = capped * 0.25f
+            isFakeBoldText = true
+        }
+        canvas.drawText("$clampedPct%", capped / 2f, capped * 0.54f, valuePaint)
+
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ColorMath.withAlpha(textArgb, 0.72f)
+            textAlign = Paint.Align.CENTER
+            textSize = capped * 0.145f
+        }
+        canvas.drawText(label.uppercase(), capped / 2f, capped * 0.77f, labelPaint)
+
+        return bmp
+    }
+
+    fun hoistTelemetryGauges(
+        telemetry: DeviceTelemetrySnapshot,
+        accentArgb: Int,
+        secondaryAccentArgb: Int,
+        textArgb: Int,
+    ): Triple<Bitmap, Bitmap, Bitmap> {
+        val bat = renderCircularArcGaugeBitmap(
+            percent = telemetry.batteryPercent,
+            label = if (telemetry.isCharging) "CHG" else "BAT",
+            accentArgb = accentArgb,
+            textArgb = textArgb,
+        )
+        val ram = renderCircularArcGaugeBitmap(
+            percent = telemetry.ramUsedPercent,
+            label = "RAM",
+            accentArgb = secondaryAccentArgb,
+            textArgb = textArgb,
+        )
+        val disk = renderCircularArcGaugeBitmap(
+            percent = telemetry.storageUsedPercent,
+            label = "DSK",
+            accentArgb = accentArgb,
+            textArgb = textArgb,
+        )
+        return Triple(bat, ram, disk)
+    }
+}

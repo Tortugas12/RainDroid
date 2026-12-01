@@ -1,0 +1,330 @@
+package com.raindroid.app.ui.command
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.raindroid.app.RainDroidApplication
+import com.raindroid.app.assistant.CommandPaletteEngine
+import com.raindroid.app.assistant.CommandResultItem
+import com.raindroid.app.assistant.PaletteIndexData
+import com.raindroid.app.core.design.BuiltInSkinPacks
+import com.raindroid.app.core.design.RainDroidIcons
+import com.raindroid.app.core.design.RainDroidTheme
+import com.raindroid.app.core.design.ThemeTokens
+import com.raindroid.app.data.db.ChecklistItem
+import com.raindroid.app.data.db.DeckItemType
+import com.raindroid.app.di.AppContainer
+import com.raindroid.app.ui.MainActivity
+import com.raindroid.app.ui.popup.DeckPopupActivity
+import kotlinx.coroutines.launch
+
+class CommandPaletteActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val container = (application as RainDroidApplication).container
+
+        setContent {
+            var tokens by remember { mutableStateOf<ThemeTokens?>(null) }
+            LaunchedEffect(Unit) {
+                val prefs = container.preferencesRepository.snapshot()
+                tokens = BuiltInSkinPacks.resolveTokens(
+                    presetId = prefs.themePresetId,
+                    isSystemDark = true,
+                    customTokens = prefs.customThemeTokens,
+                )
+            }
+            RainDroidTheme(tokens = tokens) {
+                CommandPaletteScreen(
+                    container = container,
+                    onDismiss = { finish() },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommandPaletteScreen(
+    container: AppContainer,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val focusRequester = remember { FocusRequester() }
+    var query by remember { mutableStateOf("") }
+    var selectedIdx by remember { mutableIntStateOf(0) }
+    var indexData by remember { mutableStateOf(PaletteIndexData()) }
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        val apps = container.appLauncherRepository.loadInstalledApps()
+        val folders = container.appLauncherRepository.getFolders()
+        val allItems = container.appLauncherRepository.getAllItems()
+        val notes = container.notesRepository.getAll()
+        val shortcuts = allItems
+            .filter { it.itemType == DeckItemType.SHORTCUT.name }
+            .mapNotNull { item ->
+                val payload = container.appLauncherRepository.decodeShortcutPayload(item.payloadJson) ?: return@mapNotNull null
+                Triple(item.itemId, item.label, payload.uriOrIntent)
+            }
+        indexData = PaletteIndexData(
+            apps = apps.map { it.packageName to it.label },
+            folders = folders.map { it.folderId to it.name },
+            notes = notes.map { Triple(it.id, it.title, it.body) },
+            shortcuts = shortcuts,
+        )
+    }
+
+    val results = remember(query, indexData) {
+        CommandPaletteEngine.query(query, indexData)
+    }
+    LaunchedEffect(results.size) {
+        selectedIdx = 0
+    }
+
+    fun executeItem(item: CommandResultItem) {
+        when (item) {
+            is CommandResultItem.MathResult -> {
+                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cb.setPrimaryClip(ClipData.newPlainText("RainDroid Result", item.formattedAnswer))
+                Toast.makeText(context, "Copied ${item.formattedAnswer}", Toast.LENGTH_SHORT).show()
+                onDismiss()
+            }
+            is CommandResultItem.QuickCaptureNote -> {
+                scope.launch {
+                    val checklist = item.checklistItems.mapIndexed { idx, txt ->
+                        ChecklistItem("q_$idx", txt, false)
+                    }
+                    container.notesRepository.upsertNote(
+                        title = item.noteTitle,
+                        checklist = checklist,
+                        isPinned = true,
+                    )
+                    container.widgetSyncCoordinator.requestRefresh("command_palette_note")
+                    Toast.makeText(context, "Pinned: ${item.noteTitle}", Toast.LENGTH_SHORT).show()
+                    onDismiss()
+                }
+            }
+            is CommandResultItem.LaunchApp -> {
+                container.appLauncherRepository.launchApp(item.packageName)
+                onDismiss()
+            }
+            is CommandResultItem.OpenFolder -> {
+                context.startActivity(DeckPopupActivity.createIntent(context, item.folderId, -1))
+                onDismiss()
+            }
+            is CommandResultItem.OpenNote -> {
+                context.startActivity(MainActivity.createOpenVaultNotesIntent(context))
+                onDismiss()
+            }
+            is CommandResultItem.OpenShortcut -> {
+                container.appLauncherRepository.launchShortcut(item.uriOrIntent)
+                onDismiss()
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.42f))
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                onClick = onDismiss,
+            )
+            .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (ev.key) {
+                    Key.Escape -> {
+                        onDismiss()
+                        true
+                    }
+                    Key.DirectionDown -> {
+                        if (results.isNotEmpty()) selectedIdx = (selectedIdx + 1) % results.size
+                        true
+                    }
+                    Key.DirectionUp -> {
+                        if (results.isNotEmpty()) selectedIdx = (selectedIdx - 1 + results.size) % results.size
+                        true
+                    }
+                    Key.Enter -> {
+                        results.getOrNull(selectedIdx)?.let { executeItem(it) }
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .padding(top = 64.dp, start = 16.dp, end = 16.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Surface(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                    onClick = {},
+                ),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+            shadowElevation = 20.dp,
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                    placeholder = { Text(text = "Search apps, folders, notes, or calculate…") },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(RainDroidIcons.Command),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(
+                        onGo = { results.getOrNull(selectedIdx)?.let { executeItem(it) } },
+                    ),
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                if (results.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp, horizontal = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "Try instant commands:",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = "=24*7 or 72f to c · note: buy milk · todo: eggs, coffee",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        itemsIndexed(results, key = { _, item -> item.id }) { idx, item ->
+                            val isSelected = idx == selectedIdx
+                            val iconRes = when (item) {
+                                is CommandResultItem.MathResult -> RainDroidIcons.Command
+                                is CommandResultItem.QuickCaptureNote -> RainDroidIcons.Note
+                                is CommandResultItem.LaunchApp -> RainDroidIcons.Widgets
+                                is CommandResultItem.OpenFolder -> RainDroidIcons.Folder
+                                is CommandResultItem.OpenNote -> RainDroidIcons.Note
+                                is CommandResultItem.OpenShortcut -> RainDroidIcons.Shortcut
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
+                                        shape = RoundedCornerShape(12.dp),
+                                    )
+                                    .clickable { executeItem(item) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    painter = painterResource(iconRes),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = item.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

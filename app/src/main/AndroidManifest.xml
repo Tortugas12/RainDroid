@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Desktop / Googlebook OS / Tablet hardware flexibility -->
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.type.pc"
+        android:required="false" />
+
+    <!-- Permissions -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Play-Store-safe package visibility queries (no QUERY_ALL_PACKAGES) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+        <intent>
+            <action android:name="androidx.media3.session.MediaSessionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MEDIA_BUTTON" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <package android:name="com.spotify.music" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.google.android.apps.youtube.music" />
+        <package android:name="com.apple.android.music" />
+        <package android:name="com.amazon.mp3" />
+        <package android:name="com.audible.application" />
+        <package android:name="com.overdrive.mobile.android.libby" />
+        <package android:name="com.google.android.keep" />
+        <package android:name="com.google.android.calendar" />
+    </queries>
+
+    <application
+        android:name=".RainDroidApplication"
+        android:allowBackup="true"
+        android:enableOnBackInvokedCallback="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:resizeableActivity="true"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.RainDroid"
+        tools:ignore="UnusedAttribute">
+
+        <property
+            android:name="android.window.PROPERTY_SUPPORTS_MULTI_WINDOW_SYSTEM_UI"
+            android:value="true" />
+
+        <!-- Lean Widget Studio (3-destination shell) -->
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Free-Form Visual Grid Canvas & Deep Styling Studio -->
+        <activity
+            android:name=".ui.canvas.WidgetCanvasActivity"
+            android:exported="true"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Floating Smart Folder & Hidden Widget Deck Overlay -->
+        <activity
+            android:name=".ui.popup.DeckPopupActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.RainDroid.TranslucentOverlay" />
+
+        <!-- Floating Spotlight Command Palette -->
+        <activity
+            android:name=".ui.command.CommandPaletteActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.RainDroid.TranslucentOverlay"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+
+        <!-- ACTION_SEND Text/Keep Share Receiver -->
+        <activity
+            android:name=".ui.ShareReceiverActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/share_pin_to_raindroid"
+            android:theme="@style/Theme.RainDroid.TranslucentOverlay">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- Unified Notification + Media Session Listener (MUST be exported="true") -->
+        <service
+            android:name=".media.RainNotificationListenerService"
+            android:exported="true"
+            android:label="@string/notification_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Quick Settings Tile -> Launches Command Palette -->
+        <service
+            android:name=".assistant.RainCommandTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_rd_command"
+            android:label="@string/qs_tile_command_palette"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Sleep Timer Alarm Receiver -->
+        <receiver
+            android:name=".media.SleepTimerAlarmReceiver"
+            android:exported="false" />
+
+        <!-- Glance Widget Receivers (4 Archetypes) -->
+        <receiver
+            android:name=".widget.FullDeckReceiver"
+            android:exported="true"
+            android:label="@string/widget_label_full_deck">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_full_deck" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.ModularGridReceiver"
+            android:exported="true"
+            android:label="@string/widget_label_modular_grid">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_modular_grid" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SmartFolderTileReceiver"
+            android:exported="true"
+            android:label="@string/widget_label_smart_folder">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_smart_folder" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.CommandPillReceiver"
+            android:exported="true"
+            android:label="@string/widget_label_command_pill">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_command_pill" />
+        </receiver>
+
+    </application>
+</manifest>

@@ -8,17 +8,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -31,245 +34,364 @@ import com.raindroid.app.core.design.MeterStyle
 import com.raindroid.app.core.design.SkinPack
 import com.raindroid.app.core.design.SurfaceStyle
 import com.raindroid.app.core.design.TextScaleChoice
-import com.raindroid.app.core.ui.RainCard
+import com.raindroid.app.data.db.SmartFolderEntity
+import com.raindroid.app.widget.CountdownTileConfig
+import com.raindroid.app.widget.CustomBannerTileConfig
 import com.raindroid.app.widget.DecodedWidgetConfig
 import com.raindroid.app.widget.GridTileSpec
+import com.raindroid.app.widget.MediaTileConfig
+import com.raindroid.app.widget.TileConfigCodec
+import com.raindroid.app.widget.WidgetModuleType
 
+enum class InspectorTab(val title: String) {
+    SURFACE("Surface"),
+    TYPE_METER("Type & Meter"),
+    CARD_DATA("Card Data"),
+}
+
+/**
+ * Compact 3-tab translucent Style & Data Inspector (zero form-button resize clutter,
+ * strictly human-readable displayName labels).
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun StyleStudioInspector(
+fun TileStyleInspectorPanel(
     config: DecodedWidgetConfig,
-    selectedTile: GridTileSpec?,
-    onApplySkinPack: (SkinPack) -> Unit,
-    onUpdateContainerSurface: (SurfaceStyle) -> Unit,
-    onUpdateContainerAlpha: (Float) -> Unit,
-    onUpdateContainerRadius: (Int) -> Unit,
+    tile: GridTileSpec,
+    folders: List<SmartFolderEntity>,
     onUpdateTileOverride: (String, CardStyleOverride) -> Unit,
-    onResizeTile: (String, Int, Int) -> Unit,
-    onMoveTile: (String, Int, Int) -> Unit,
-    onRemoveTile: (String) -> Unit,
-    onSaveCustomPreset: () -> Unit,
+    onUpdateTileData: (tileId: String, customJson: String?, folderId: String?, updateFolder: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    initialTab: InspectorTab = InspectorTab.SURFACE,
 ) {
+    var tabIdx by remember(tile.id, initialTab) { mutableIntStateOf(initialTab.ordinal) }
+    val ov = tile.styleOverride ?: CardStyleOverride()
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Container-level Skin Packs & Surface Studio
-        RainCard(surfaceStyle = SurfaceStyle.SOLID_CARD) {
-            Text(text = "Container Skin & Surface", style = MaterialTheme.typography.titleSmall)
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                BuiltInSkinPacks.all.forEach { pack ->
-                    FilterChip(
-                        selected = config.themeTokens.presetId == pack.themePresetId &&
-                            config.containerSurfaceStyle == pack.containerSurfaceStyle,
-                        onClick = { onApplySkinPack(pack) },
-                        label = { Text(text = pack.name) },
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(text = "Container Surface Mode", style = MaterialTheme.typography.labelLarge)
-            Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SurfaceStyle.entries.forEach { style ->
-                    FilterChip(
-                        selected = config.containerSurfaceStyle == style,
-                        onClick = { onUpdateContainerSurface(style) },
-                        label = { Text(text = style.name.replace("_", " ")) },
-                    )
-                }
-            }
-            if (config.containerSurfaceStyle != SurfaceStyle.FRAMELESS) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Container Opacity (${(config.themeTokens.surfaceAlpha * 100).toInt()}%)",
-                    style = MaterialTheme.typography.bodySmall,
+        Text(
+            text = "${tile.moduleType.label} · ${tile.colSpan}×${tile.rowSpan}",
+            style = MaterialTheme.typography.titleMedium,
+        )
+
+        @Suppress("DEPRECATION")
+        TabRow(selectedTabIndex = tabIdx) {
+            InspectorTab.entries.forEachIndexed { idx, tab ->
+                Tab(
+                    selected = tabIdx == idx,
+                    onClick = { tabIdx = idx },
+                    text = { Text(text = tab.title) },
                 )
-                @Suppress("DEPRECATION")
-                Slider(
-                    value = config.themeTokens.surfaceAlpha,
-                    onValueChange = onUpdateContainerAlpha,
-                    valueRange = 0f..1f,
-                )
-                Text(
-                    text = "Corner Radius (${config.themeTokens.cornerRadiusDp}dp)",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                @Suppress("DEPRECATION")
-                Slider(
-                    value = config.themeTokens.cornerRadiusDp.toFloat(),
-                    onValueChange = { onUpdateContainerRadius(it.toInt()) },
-                    valueRange = 0f..32f,
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            OutlinedButton(onClick = onSaveCustomPreset) {
-                Text(text = "Save as Reusable Skin Preset")
             }
         }
 
-        // Per-Tile Inspector (CardStyleOverride + Span/Position controls)
-        if (selectedTile != null) {
-            val ov = selectedTile.styleOverride ?: CardStyleOverride()
-            RainCard(surfaceStyle = SurfaceStyle.SOLID_CARD, accentGlow = true) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Tile Inspector: ${selectedTile.moduleType.label}",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    TextButton(onClick = { onRemoveTile(selectedTile.id) }) {
-                        Text(text = "Remove Tile")
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Grid Span (${selectedTile.colSpan} col × ${selectedTile.rowSpan} row) · Position (${selectedTile.col}, ${selectedTile.row})",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { onResizeTile(selectedTile.id, (selectedTile.colSpan - 1).coerceAtLeast(1), selectedTile.rowSpan) }) {
-                        Text(text = "Width -")
-                    }
-                    OutlinedButton(onClick = { onResizeTile(selectedTile.id, selectedTile.colSpan + 1, selectedTile.rowSpan) }) {
-                        Text(text = "Width +")
-                    }
-                    OutlinedButton(onClick = { onResizeTile(selectedTile.id, selectedTile.colSpan, (selectedTile.rowSpan - 1).coerceAtLeast(1)) }) {
-                        Text(text = "Height -")
-                    }
-                    OutlinedButton(onClick = { onResizeTile(selectedTile.id, selectedTile.colSpan, selectedTile.rowSpan + 1) }) {
-                        Text(text = "Height +")
-                    }
-                    OutlinedButton(onClick = { onMoveTile(selectedTile.id, selectedTile.col, (selectedTile.row - 1).coerceAtLeast(0)) }) {
-                        Text(text = "Row Up")
-                    }
-                    OutlinedButton(onClick = { onMoveTile(selectedTile.id, selectedTile.col, selectedTile.row + 1) }) {
-                        Text(text = "Row Down")
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = ov.customTitle.orEmpty(),
-                    onValueChange = { txt ->
-                        onUpdateTileOverride(selectedTile.id, ov.copy(customTitle = txt.ifBlank { null }))
-                    },
-                    label = { Text(text = "Custom Tile Header") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(text = "Per-Card Surface Override", style = MaterialTheme.typography.labelLarge)
-                Spacer(modifier = Modifier.height(6.dp))
+        when (InspectorTab.entries[tabIdx]) {
+            InspectorTab.SURFACE -> {
+                Text(text = "Card Surface", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SurfaceStyle.entries.forEach { surface ->
                         FilterChip(
                             selected = ov.effectiveSurfaceStyle(config.containerSurfaceStyle) == surface,
-                            onClick = {
-                                onUpdateTileOverride(selectedTile.id, ov.copy(surfaceStyle = surface))
-                            },
-                            label = { Text(text = surface.name.replace("_", " ")) },
+                            onClick = { onUpdateTileOverride(tile.id, ov.copy(surfaceStyle = surface)) },
+                            label = { Text(text = surface.displayName) },
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(text = "Meter Style", style = MaterialTheme.typography.labelLarge)
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MeterStyle.entries.forEach { meter ->
-                        FilterChip(
-                            selected = ov.effectiveMeterStyle(config.themeTokens) == meter,
-                            onClick = { onUpdateTileOverride(selectedTile.id, ov.copy(meterStyle = meter)) },
-                            label = { Text(text = meter.name.replace("_", " ")) },
-                        )
-                    }
+                val effAlpha = ov.effectiveAlpha(config.themeTokens, config.containerSurfaceStyle)
+                if (ov.effectiveSurfaceStyle(config.containerSurfaceStyle) != SurfaceStyle.FRAMELESS) {
+                    Text(text = "Opacity (${(effAlpha * 100).toInt()}%)", style = MaterialTheme.typography.bodySmall)
+                    @Suppress("DEPRECATION")
+                    Slider(
+                        value = effAlpha,
+                        onValueChange = { onUpdateTileOverride(tile.id, ov.copy(backgroundAlpha = it)) },
+                        valueRange = 0f..1f,
+                    )
+
+                    val effRadius = ov.effectiveCornerRadiusDp(config.themeTokens)
+                    Text(text = "Corner Radius (${effRadius}dp)", style = MaterialTheme.typography.bodySmall)
+                    @Suppress("DEPRECATION")
+                    Slider(
+                        value = effRadius.toFloat(),
+                        onValueChange = { onUpdateTileOverride(tile.id, ov.copy(cornerRadiusDp = it.toInt())) },
+                        valueRange = 0f..32f,
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(text = "Typography & Scale", style = MaterialTheme.typography.labelLarge)
-                Spacer(modifier = Modifier.height(6.dp))
+                InspectorSwitchRow(
+                    label = "Show Card Header",
+                    checked = ov.showHeader,
+                    onCheckedChange = { onUpdateTileOverride(tile.id, ov.copy(showHeader = it)) },
+                )
+                InspectorSwitchRow(
+                    label = "Show Vector Icons",
+                    checked = ov.showIcons,
+                    onCheckedChange = { onUpdateTileOverride(tile.id, ov.copy(showIcons = it)) },
+                )
+            }
+
+            InspectorTab.TYPE_METER -> {
+                OutlinedTextField(
+                    value = ov.customTitle.orEmpty(),
+                    onValueChange = { txt -> onUpdateTileOverride(tile.id, ov.copy(customTitle = txt.ifBlank { null })) },
+                    label = { Text(text = "Custom Header Label") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Text(text = "Typography", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     FontFamilyChoice.entries.forEach { family ->
                         FilterChip(
                             selected = ov.effectiveFontFamily(config.themeTokens) == family,
-                            onClick = { onUpdateTileOverride(selectedTile.id, ov.copy(fontFamily = family)) },
-                            label = { Text(text = family.name) },
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextScaleChoice.entries.forEach { scale ->
-                        FilterChip(
-                            selected = ov.effectiveTextScale(config.themeTokens) == scale,
-                            onClick = { onUpdateTileOverride(selectedTile.id, ov.copy(textScale = scale)) },
-                            label = { Text(text = scale.name) },
+                            onClick = { onUpdateTileOverride(tile.id, ov.copy(fontFamily = family)) },
+                            label = { Text(text = family.displayName) },
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(text = "Alignment & Density", style = MaterialTheme.typography.labelLarge)
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(text = "Text Scale & Alignment", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextScaleChoice.entries.forEach { scale ->
+                        FilterChip(
+                            selected = ov.effectiveTextScale(config.themeTokens) == scale,
+                            onClick = { onUpdateTileOverride(tile.id, ov.copy(textScale = scale)) },
+                            label = { Text(text = scale.displayName) },
+                        )
+                    }
                     HorizontalAlignChoice.entries.forEach { align ->
                         FilterChip(
                             selected = ov.horizontalAlignment == align,
-                            onClick = { onUpdateTileOverride(selectedTile.id, ov.copy(horizontalAlignment = align)) },
-                            label = { Text(text = align.name) },
+                            onClick = { onUpdateTileOverride(tile.id, ov.copy(horizontalAlignment = align)) },
+                            label = { Text(text = align.displayName) },
+                        )
+                    }
+                }
+
+                Text(text = "Meter Style & Density", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MeterStyle.entries.forEach { meter ->
+                        FilterChip(
+                            selected = ov.effectiveMeterStyle(config.themeTokens) == meter,
+                            onClick = { onUpdateTileOverride(tile.id, ov.copy(meterStyle = meter)) },
+                            label = { Text(text = meter.displayName) },
                         )
                     }
                     DensityChoice.entries.forEach { density ->
                         FilterChip(
                             selected = ov.density == density,
-                            onClick = { onUpdateTileOverride(selectedTile.id, ov.copy(density = density)) },
-                            label = { Text(text = density.name) },
+                            onClick = { onUpdateTileOverride(tile.id, ov.copy(density = density)) },
+                            label = { Text(text = density.displayName) },
                         )
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(text = "Show Tile Header", style = MaterialTheme.typography.bodySmall)
-                    Switch(
-                        checked = ov.showHeader,
-                        onCheckedChange = { onUpdateTileOverride(selectedTile.id, ov.copy(showHeader = it)) },
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(text = "Show Vector Icons", style = MaterialTheme.typography.bodySmall)
-                    Switch(
-                        checked = ov.showIcons,
-                        onCheckedChange = { onUpdateTileOverride(selectedTile.id, ov.copy(showIcons = it)) },
-                    )
+            InspectorTab.CARD_DATA -> {
+                when (tile.moduleType) {
+                    WidgetModuleType.SMART_FOLDER, WidgetModuleType.QUICK_DOCK -> {
+                        Text(text = "Linked Smart Folder", style = MaterialTheme.typography.labelLarge)
+                        if (folders.isEmpty()) {
+                            Text(
+                                text = "Create a Smart Folder in Folders & Vault to bind items here.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                folders.forEach { folder ->
+                                    FilterChip(
+                                        selected = tile.folderId == folder.folderId,
+                                        onClick = {
+                                            onUpdateTileData(tile.id, tile.customConfigJson, folder.folderId, true)
+                                        },
+                                        label = { Text(text = folder.name) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    WidgetModuleType.COUNTDOWN -> {
+                        val cfg = TileConfigCodec.decodeCountdown(tile.customConfigJson)
+                        OutlinedTextField(
+                            value = cfg.eventTitle,
+                            onValueChange = { nextTitle ->
+                                onUpdateTileData(
+                                    tile.id,
+                                    TileConfigCodec.encodeCountdown(cfg.copy(eventTitle = nextTitle)),
+                                    null,
+                                    false,
+                                )
+                            },
+                            label = { Text(text = "Milestone Name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = cfg.targetDateIso,
+                            onValueChange = { nextDate ->
+                                onUpdateTileData(
+                                    tile.id,
+                                    TileConfigCodec.encodeCountdown(CountdownTileConfig(cfg.eventTitle, nextDate)),
+                                    null,
+                                    false,
+                                )
+                            },
+                            label = { Text(text = "Target Date (YYYY-MM-DD)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    WidgetModuleType.CUSTOM_BANNER -> {
+                        val cfg = TileConfigCodec.decodeBanner(tile.customConfigJson)
+                        OutlinedTextField(
+                            value = cfg.headline,
+                            onValueChange = { next ->
+                                onUpdateTileData(
+                                    tile.id,
+                                    TileConfigCodec.encodeBanner(cfg.copy(headline = next)),
+                                    null,
+                                    false,
+                                )
+                            },
+                            label = { Text(text = "Banner Headline") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = cfg.subtitle,
+                            onValueChange = { next ->
+                                onUpdateTileData(
+                                    tile.id,
+                                    TileConfigCodec.encodeBanner(CustomBannerTileConfig(cfg.headline, next)),
+                                    null,
+                                    false,
+                                )
+                            },
+                            label = { Text(text = "Subtitle") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    WidgetModuleType.MEDIA -> {
+                        val cfg = TileConfigCodec.decodeMedia(tile.customConfigJson)
+                        InspectorSwitchRow(
+                            label = "Soft Album-Art Backdrop (Wide Cards)",
+                            checked = cfg.showBlurredArtworkBackdrop,
+                            onCheckedChange = { enabled ->
+                                onUpdateTileData(
+                                    tile.id,
+                                    TileConfigCodec.encodeMedia(MediaTileConfig(showBlurredArtworkBackdrop = enabled)),
+                                    null,
+                                    false,
+                                )
+                            },
+                        )
+                        Text(
+                            text = "Tap album art on the widget to open the active player, or tap the Source Pill for the floating Media Hub.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    else -> {
+                        Text(
+                            text = "This card binds directly to live device & RainDroid data. Drag its edges or corner handle on the canvas to resize it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
-        } else {
-            RainCard(surfaceStyle = SurfaceStyle.FROSTED_GLASS) {
-                Text(
-                    text = "Tap any tile on the canvas to customize its per-card SurfaceStyle, MeterStyle, typography, or drag it to reposition.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WidgetSkinSettingsPanel(
+    config: DecodedWidgetConfig,
+    onApplySkinPack: (SkinPack) -> Unit,
+    onUpdateContainerSurface: (SurfaceStyle) -> Unit,
+    onUpdateContainerAlpha: (Float) -> Unit,
+    onUpdateContainerRadius: (Int) -> Unit,
+    onToggleSettingsGear: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(text = "Widget Skin & Surface", style = MaterialTheme.typography.titleMedium)
+
+        Text(text = "Starter Skin Packs", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            BuiltInSkinPacks.all.forEach { pack ->
+                FilterChip(
+                    selected = config.themeTokens.presetId == pack.themePresetId &&
+                        config.containerSurfaceStyle == pack.containerSurfaceStyle,
+                    onClick = { onApplySkinPack(pack) },
+                    label = { Text(text = pack.name) },
                 )
             }
         }
+
+        Text(text = "Container Surface", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SurfaceStyle.entries.forEach { surface ->
+                FilterChip(
+                    selected = config.containerSurfaceStyle == surface,
+                    onClick = { onUpdateContainerSurface(surface) },
+                    label = { Text(text = surface.displayName) },
+                )
+            }
+        }
+
+        if (config.containerSurfaceStyle != SurfaceStyle.FRAMELESS) {
+            Text(text = "Container Opacity (${(config.themeTokens.surfaceAlpha * 100).toInt()}%)", style = MaterialTheme.typography.bodySmall)
+            @Suppress("DEPRECATION")
+            Slider(
+                value = config.themeTokens.surfaceAlpha,
+                onValueChange = onUpdateContainerAlpha,
+                valueRange = 0f..1f,
+            )
+
+            Text(text = "Corner Radius (${config.themeTokens.cornerRadiusDp}dp)", style = MaterialTheme.typography.bodySmall)
+            @Suppress("DEPRECATION")
+            Slider(
+                value = config.themeTokens.cornerRadiusDp.toFloat(),
+                onValueChange = { onUpdateContainerRadius(it.toInt()) },
+                valueRange = 0f..32f,
+            )
+        }
+
+        InspectorSwitchRow(
+            label = "Show Subtle Corner Gear Icon",
+            checked = config.showSettingsGear,
+            onCheckedChange = onToggleSettingsGear,
+        )
+    }
+}
+
+@Composable
+private fun InspectorSwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodySmall)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

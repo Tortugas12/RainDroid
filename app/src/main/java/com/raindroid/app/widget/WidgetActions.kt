@@ -14,6 +14,7 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import com.raindroid.app.RainDroidApplication
 import com.raindroid.app.media.AudioSource
 import com.raindroid.app.media.MediaTransportCommand
+import com.raindroid.app.media.RainNotificationListenerService
 import com.raindroid.app.ui.canvas.WidgetCanvasActivity
 import com.raindroid.app.ui.command.CommandPaletteActivity
 import com.raindroid.app.ui.popup.DeckPopupActivity
@@ -30,6 +31,8 @@ object WidgetActionKeys {
     val FOLDER_ID = ActionParameters.Key<String>("folder_id")
     val MEDIA_COMMAND = ActionParameters.Key<String>("media_command")
     val AUDIO_SOURCE = ActionParameters.Key<String>("audio_source")
+    val VOLUME_DIRECTION = ActionParameters.Key<Int>("volume_direction")
+    val FOCUS_ACTION = ActionParameters.Key<String>("focus_action")
     val APP_WIDGET_ID = ActionParameters.Key<Int>("app_widget_id")
 }
 
@@ -102,7 +105,83 @@ class MediaTransportActionCallback : ActionCallback {
         val app = context.applicationContext as? RainDroidApplication ?: return
         val skipOverride = app.container.preferencesRepository.snapshot().mediaSkipIntervalSeconds
         app.container.mediaPlaybackController.sendCommand(cmd, skipOverride)
-        app.container.widgetSyncCoordinator.requestRefresh("media_transport_tap", debounceMs = 100L)
+        RainNotificationListenerService.schedulePostCommandSync(300L)
+        app.container.widgetSyncCoordinator.requestRefresh("media_transport_tap", debounceMs = 0L)
+    }
+}
+
+/**
+ * Launches the currently active or last-played media source app when the user taps
+ * the album artwork or track title on MediaGlanceTile.
+ */
+class OpenActiveMediaAppActionCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val app = context.applicationContext as? RainDroidApplication ?: return
+        val track = app.container.mediaPlaybackController.state.value
+        val targetPkg = track.sourcePackage.ifBlank { track.source.packageName }
+        if (targetPkg.isNotBlank()) {
+            app.container.appLauncherRepository.launchApp(targetPkg)
+        }
+    }
+}
+
+/**
+ * Opens the translucent Floating Media Hub & Source Picker Popup when tapping the Source Pill
+ * on MediaGlanceTile.
+ */
+class OpenMediaHubActionCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val widgetId = parameters[WidgetActionKeys.APP_WIDGET_ID]
+            ?: runCatching { GlanceAppWidgetManager(context).getAppWidgetId(glanceId) }
+                .getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
+        context.startActivity(
+            com.raindroid.app.ui.popup.MediaHubPopupActivity.createIntent(context, widgetId),
+        )
+    }
+}
+
+class VolumeStepActionCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val direction = parameters[WidgetActionKeys.VOLUME_DIRECTION] ?: 0
+        val app = context.applicationContext as? RainDroidApplication ?: return
+        app.container.mediaPlaybackController.adjustVolume(direction)
+        app.container.systemVolumeObserver.refreshVolume()
+        app.container.widgetSyncCoordinator.requestRefresh("volume_step", debounceMs = 80L)
+    }
+}
+
+class FocusTimerActionCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val action = parameters[WidgetActionKeys.FOCUS_ACTION] ?: "TOGGLE"
+        val app = context.applicationContext as? RainDroidApplication ?: return
+        val now = System.currentTimeMillis()
+        app.container.preferencesRepository.update { cur ->
+            when (action) {
+                "RESET" -> cur.copy(
+                    focusTimerRunning = false,
+                    focusTimerEndEpochMs = 0L,
+                    focusTimerRemainingSeconds = cur.focusTimerDurationSeconds,
+                )
+                else -> {
+                    if (cur.focusTimerRunning) {
+                        val remSec = ((cur.focusTimerEndEpochMs - now) / 1000L).toInt().coerceAtLeast(0)
+                        cur.copy(
+                            focusTimerRunning = false,
+                            focusTimerEndEpochMs = 0L,
+                            focusTimerRemainingSeconds = if (remSec > 0) remSec else cur.focusTimerDurationSeconds,
+                        )
+                    } else {
+                        val baseRem = if (cur.focusTimerRemainingSeconds > 0) cur.focusTimerRemainingSeconds else cur.focusTimerDurationSeconds
+                        cur.copy(
+                            focusTimerRunning = true,
+                            focusTimerEndEpochMs = now + baseRem * 1000L,
+                            focusTimerRemainingSeconds = baseRem,
+                        )
+                    }
+                }
+            }
+        }
+        app.container.widgetSyncCoordinator.requestRefresh("focus_timer_$action", debounceMs = 0L)
     }
 }
 
@@ -130,7 +209,7 @@ class SwitchMediaSourceActionCallback : ActionCallback {
             preferred[(idx + 1) % preferred.size]
         }
         app.container.mediaPlaybackController.switchSource(target)
-        app.container.widgetSyncCoordinator.requestRefresh("media_source_switched", debounceMs = 150L)
+        app.container.widgetSyncCoordinator.requestRefresh("media_source_switched", debounceMs = 0L)
     }
 }
 

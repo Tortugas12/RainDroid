@@ -1,21 +1,20 @@
 # RainDroid
 
-**Rainmeter-inspired widget-first HUD canvas, floating Smart Folder deck, and Spotlight device assistant for Android 17 (phones, tablets, foldables, and desktop/Googlebook OS).**
+**Rainmeter-inspired widget-first HUD canvas, live floating Media Hub, Smart Folder deck, and Spotlight device assistant for Android 17 (phones, tablets, foldables, and desktop/Googlebook OS).**
 
 ## Key Features
-- **Rainmeter-Style Skin Engine & Frameless Wallpaper HUDs**: Switch widgets or individual tiles between `FRAMELESS` (`0%` fill, `0dp` border), `FROSTED_GLASS`, `SOLID_CARD`, `GRADIENT`, and `IMAGE_BACKDROP`.
-- **5 Curated Starter Skin Packs & `.rainskin.json` Sharing**: Ships with *Obsidian HUD*, *Frosted Glass Deck*, *Editorial Minimal*, *Cyber Telemetry*, and *Studio Paper*, plus portable single-skin export/import.
-- **Composable Telemetry Meters**: Render Battery, RAM, and Storage as **Circular Arc Gauges** (pre-rendered downsampled Glance-safe bitmaps), **Linear Bars**, **Segmented Pills**, or **Text Only**.
-- **Interactive Visual Grid Canvas (`WidgetCanvasActivity`)**: Live data-backed wallpaper preview, direct drag-and-drop tile repositioning, span resizing, and per-card `CardStyleOverride` styling.
-- **Hidden-Widget Smart Folders (`DeckPopupActivity`)**: Compact home-screen tiles opening anchor-clamped, scrollable translucent overlays with Apps, Web/Deep-Link Shortcuts, and Hidden Interactive Compose Widgets (Media Player + Volume + Sleep Timer, Month Calendar, Notes/Checklists, Device Telemetry). Polymorphic schema reserves `EXTERNAL_APPWIDGET_HOOK` for Rev 02 `AppWidgetHost` support.
-- **Reliable Media & Notification Engine**: Exported `RainNotificationListenerService`, dual-path session discovery (`MediaSessionManager` on `mainHandler` + `StatusBarNotification` fallback), 7 dedicated player adapters + Generic fallback, 4-stage serialized background wake pipeline, capability-gated Shuffle/Like, real-time volume sync, and an **Active Session Inspector** in Settings.
-- **Floating Command Palette (`CommandPaletteActivity` + Quick Settings Tile)**: Launch via Command Pill widget, `Ctrl+K`, or Quick Settings Tile for fuzzy app/folder/note search, inline math/unit conversions (`=128*4`, `72f to c`), and `note:` / `todo:` quick capture.
-- **On-Widget Interactive Checklists & Resilient Open-Meteo Weather**: Tap checkboxes directly on home-screen widgets; 3-day weather forecast with 30-min caching and typed error reporting.
+- **Live Media Engine & Floating Media Hub (`MediaHubPopupActivity`)**: Real-time Jetpack Glance widget synchronization (`KEY_SYNC_REVISION` + `StateFlow` observation), optimistic Play/Pause with `300ms` post-command session sync, persistent global & per-source last-played track and disk-cached cover art across idle/reboot, 1-tap artwork launch to the active player, and a translucent **Floating Media Hub** popup with installed media source switcher + live Playing/Paused dots, scrubbable Seekbar, real-time `STREAM_MUSIC` volume slider, Audio Output switcher, Sleep Timer, and Skip Interval controls.
+- **True Proportional 2D Grid Engine (`GridGeometryCalculator`)**: Shared geometry calculator across Compose and Glance guaranteeing pixel-identical sibling heights and zero dead space when home-screen widgets are stretched vertically.
+- **Play-Store-Grade Direct-Manipulation Canvas Editor (`WidgetCanvasActivity`)**: Full-bleed live-data canvas with home-screen-style draggable edge & corner resize handles, drag-to-move snap ghost, interactive empty `+` grid cells, `+ Add Row` / `Trim Row` controls, 15-card Visual Gallery Sheet, and a compact 3-tab inspector.
+- **Automatic Placement Picker & Graphical Widget Browser (`WidgetsHubScreen`)**: Dropping any RainDroid widget onto the home screen launches the Placement Picker (**My Saved Widgets** | **Pre-Made Templates** | **Start Blank**) with real `CanvasMiniaturePreview` thumbnails and 1-tap placement.
+- **15 Modular Cards**: Digital Clock, Analog Clock, Weather, Countdown, Focus Timer, Media Hub, Calendar, Notifications, Notes/Checklists, Custom Banner, System Telemetry, Battery Detail, Smart Folder, Quick App Dock, and Command Pill.
+- **Rainmeter-Style Skin Engine & Frameless Wallpaper HUDs**: Switch widgets or individual tiles between `FRAMELESS`, `FROSTED_GLASS`, `SOLID_CARD`, `GRADIENT`, and `IMAGE_BACKDROP`, with 5 built-in starter Skin Packs, 6 curated Widget Templates, and `.rainskin.json` export/import in Settings -> Backup.
+- **Floating Smart Folders (`DeckPopupActivity`) & Command Palette (`CommandPaletteActivity`)**: Anchor-clamped translucent overlays with Apps, Shortcuts, Hidden Compose Widgets, fuzzy search (`Ctrl+K`), inline math/unit evaluator, and `note:`/`todo:` quick capture.
 
 ## Tech Stack
 - **Android 17**: `compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 26`, AGP `9.3.3`, Kotlin `2.3.20`, KSP `2.3.6`
 - **UI & Widgets**: Jetpack Compose BOM `2026.11.01`, Material 3 Adaptive `1.3.0`, Jetpack Glance `1.2.0`
-- **Persistence & Sync**: Room 3 (`androidx.room3` `3.0.3`), DataStore Preferences `1.3.0`, WorkManager `2.12.0`
+- **Persistence & Sync**: Room 3 (`androidx.room3` `3.0.3`, schema v2 with `MIGRATION_1_2`), DataStore Preferences `1.3.0`, WorkManager `2.12.0`
 - **Custom Vector Iconography**: 60 bespoke `24dp` uniform-stroke `ic_rd_*.xml` vector drawables (zero raw Unicode emojis)
 
 ## Building & Testing

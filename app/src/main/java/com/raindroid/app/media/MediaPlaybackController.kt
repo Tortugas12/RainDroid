@@ -28,6 +28,11 @@ interface MediaSystemBridge {
 
     suspend fun wakeAndPlaySource(source: AudioSource): Boolean
 
+    suspend fun wakeAndPlayPackage(packageName: String): Boolean {
+        val known = AudioSource.fromPackageName(packageName)
+        return wakeAndPlaySource(known)
+    }
+
     suspend fun pauseAllOtherPlayingSources(keepPackage: String)
 
     fun setVolume(volumeLevel: Int)
@@ -38,22 +43,46 @@ interface MediaSystemBridge {
 }
 
 /**
- * Pure media playback state machine enforcing SOURCE_SWITCH_GRACE_PERIOD_MS (4000ms)
- * so stale callbacks from a recently paused source cannot hijack the UI during a source switch.
+ * Pure media playback state machine enforcing:
+ * - SOURCE_SWITCH_GRACE_PERIOD_MS (4000ms) so stale callbacks cannot hijack UI state.
+ * - Optimistic Play/Pause updates + 300ms post-command session sync.
+ * - Last-played state retention across idle sessions & source switching.
  */
 class MediaPlaybackController(
     private val bridge: MediaSystemBridge,
     private val adapterRegistry: MediaSourceAdapterRegistry = MediaSourceAdapterRegistry(),
     private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val onPostCommandSync: (Long) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(MediaTrackState())
     val state: StateFlow<MediaTrackState> = _state.asStateFlow()
+
+    private val perSourceLastTrack = LinkedHashMap<String, MediaTrackState>()
 
     @Volatile
     private var lastSwitchedTargetPackage: String? = null
 
     @Volatile
     private var lastSwitchEpochMs: Long = 0L
+
+    private var onPersistTrack: ((MediaTrackState, Map<String, MediaTrackState>) -> Unit)? = null
+
+    fun setOnPersistTrackListener(listener: (MediaTrackState, Map<String, MediaTrackState>) -> Unit) {
+        onPersistTrack = listener
+    }
+
+    fun seedPersistedTracks(
+        globalLast: MediaTrackState?,
+        bySource: Map<String, MediaTrackState>,
+    ) {
+        perSourceLastTrack.clear()
+        perSourceLastTrack.putAll(bySource)
+        if (globalLast != null && (globalLast.title.isNotBlank() || globalLast.sourcePackage.isNotBlank())) {
+            if (!_state.value.hasActiveSession) {
+                _state.value = globalLast.copy(isPlaying = false, hasActiveSession = false)
+            }
+        }
+    }
 
     fun onExternalTrackState(incoming: MediaTrackState) {
         val now = clockMs()
@@ -68,7 +97,23 @@ class MediaPlaybackController(
         if (pinnedPkg != null && incoming.sourcePackage.equals(pinnedPkg, ignoreCase = true)) {
             lastSwitchedTargetPackage = null
         }
-        _state.value = incoming
+
+        // Retain last-known track metadata if incoming idle state is completely blank
+        val effective = if (!incoming.hasActiveSession && incoming.title.isBlank() && _state.value.title.isNotBlank()) {
+            _state.value.copy(isPlaying = false, hasActiveSession = false, updatedAtEpochMs = now)
+        } else {
+            incoming
+        }
+
+        _state.value = effective
+
+        if (effective.title.isNotBlank() || effective.sourcePackage.isNotBlank()) {
+            val key = effective.sourcePackage.ifBlank { effective.source.packageName }
+            if (key.isNotBlank()) {
+                perSourceLastTrack[key] = effective
+            }
+            onPersistTrack?.invoke(effective, perSourceLastTrack.toMap())
+        }
     }
 
     suspend fun sendCommand(
@@ -82,11 +127,23 @@ class MediaPlaybackController(
             adapter.defaultSkipSeconds > 0 -> adapter.defaultSkipSeconds
             else -> 15
         }
-        return bridge.executeCommand(
+
+        // Optimistic UI feedback so home-screen widget play/pause icon flips immediately
+        when (command) {
+            MediaTransportCommand.PLAY_PAUSE -> _state.value = current.copy(isPlaying = !current.isPlaying, updatedAtEpochMs = clockMs())
+            MediaTransportCommand.PLAY -> _state.value = current.copy(isPlaying = true, updatedAtEpochMs = clockMs())
+            MediaTransportCommand.PAUSE -> _state.value = current.copy(isPlaying = false, updatedAtEpochMs = clockMs())
+            else -> Unit
+        }
+
+        val targetPkg = current.sourcePackage.ifBlank { current.source.packageName }.takeIf { it.isNotBlank() }
+        val ok = bridge.executeCommand(
             command = command,
-            targetPackage = current.sourcePackage.takeIf { it.isNotBlank() },
+            targetPackage = targetPkg,
             skipSeconds = effectiveSkip,
         )
+        onPostCommandSync(POST_COMMAND_SYNC_DELAY_MS)
+        return ok
     }
 
     suspend fun seekTo(positionMs: Long): Boolean {
@@ -95,21 +152,48 @@ class MediaPlaybackController(
         if (ok) {
             _state.value = _state.value.copy(positionMs = clamped)
         }
+        onPostCommandSync(POST_COMMAND_SYNC_DELAY_MS)
         return ok
     }
 
     suspend fun switchSource(target: AudioSource): Boolean {
+        return switchToPackage(target.packageName, target)
+    }
+
+    suspend fun switchToPackage(packageName: String, sourceHint: AudioSource? = null): Boolean {
         val now = clockMs()
-        lastSwitchedTargetPackage = target.packageName
+        val resolvedSource = sourceHint ?: AudioSource.fromPackageName(packageName)
+        lastSwitchedTargetPackage = packageName
         lastSwitchEpochMs = now
-        bridge.pauseAllOtherPlayingSources(keepPackage = target.packageName)
-        _state.value = _state.value.copy(
-            source = target,
-            sourcePackage = target.packageName,
+        bridge.pauseAllOtherPlayingSources(keepPackage = packageName)
+
+        val remembered = perSourceLastTrack[packageName]
+        val next = remembered?.copy(
+            source = resolvedSource,
+            sourcePackage = packageName,
+            isPlaying = false,
+            updatedAtEpochMs = now,
+        ) ?: _state.value.copy(
+            source = resolvedSource,
+            sourcePackage = packageName,
+            title = if (_state.value.sourcePackage == packageName) _state.value.title else "",
+            artist = if (_state.value.sourcePackage == packageName) _state.value.artist else "",
+            isPlaying = false,
             updatedAtEpochMs = now,
         )
-        return bridge.wakeAndPlaySource(target)
+        _state.value = next
+        onPersistTrack?.invoke(next, perSourceLastTrack.toMap())
+
+        val woken = if (resolvedSource != AudioSource.GENERIC) {
+            bridge.wakeAndPlaySource(resolvedSource)
+        } else {
+            bridge.wakeAndPlayPackage(packageName)
+        }
+        onPostCommandSync(POST_COMMAND_SYNC_DELAY_MS)
+        return woken
     }
+
+    fun lastKnownForPackage(packageName: String): MediaTrackState? = perSourceLastTrack[packageName]
 
     fun setVolume(level: Int) = bridge.setVolume(level)
     fun adjustVolume(direction: Int) = bridge.adjustVolume(direction)
@@ -117,6 +201,7 @@ class MediaPlaybackController(
 
     companion object {
         const val SOURCE_SWITCH_GRACE_PERIOD_MS: Long = 4_000L
+        const val POST_COMMAND_SYNC_DELAY_MS: Long = 300L
     }
 }
 
@@ -126,6 +211,7 @@ class MediaPlaybackController(
 class FakeMediaSystemBridge : MediaSystemBridge {
     val executedCommands = mutableListOf<Triple<MediaTransportCommand, String?, Int>>()
     val wokenSources = mutableListOf<AudioSource>()
+    val wokenPackages = mutableListOf<String>()
     val pausedOtherKeepPackages = mutableListOf<String>()
     val seekTargets = mutableListOf<Long>()
     var volumeLevel: Int = 8
@@ -148,6 +234,11 @@ class FakeMediaSystemBridge : MediaSystemBridge {
 
     override suspend fun wakeAndPlaySource(source: AudioSource): Boolean {
         wokenSources += source
+        return nextCommandSucceeds
+    }
+
+    override suspend fun wakeAndPlayPackage(packageName: String): Boolean {
+        wokenPackages += packageName
         return nextCommandSucceeds
     }
 

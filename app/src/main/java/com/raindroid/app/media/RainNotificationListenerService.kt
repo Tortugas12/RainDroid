@@ -13,8 +13,8 @@ import com.raindroid.app.RainDroidApplication
 
 /**
  * Unified Notification + Media Session listener (declared android:exported="true" in AndroidManifest.xml).
- * Registers MediaSessionManager callbacks explicitly on Handler(Looper.getMainLooper()),
- * runs a screen-on/off aware progress ticker, and forwards active notifications to NotificationSummaryRepository.
+ * Calls refreshActiveSessions() on onNotificationPosted/Removed, external media broadcasts, and
+ * schedulePostCommandSync(300L) after widget transport taps so media widgets always stay live.
  */
 class RainNotificationListenerService : NotificationListenerService() {
 
@@ -27,6 +27,11 @@ class RainNotificationListenerService : NotificationListenerService() {
 
     private val activeSessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
         handleControllersChanged(controllers)
+    }
+
+    private val postCommandSyncRunnable = Runnable {
+        refreshActiveSessions()
+        syncNotificationsNow()
     }
 
     private val progressTicker = object : Runnable {
@@ -42,6 +47,7 @@ class RainNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        activeInstance = this
         val container = appContainerOrNull() ?: return
         container.activeMediaSessionRegistry.setListenerConnected(true)
 
@@ -57,6 +63,10 @@ class RainNotificationListenerService : NotificationListenerService() {
             onVolumeChanged = {
                 container.widgetSyncCoordinator.requestRefresh("volume_changed")
             },
+            onExternalMediaBroadcast = {
+                refreshActiveSessions()
+                syncNotificationsNow()
+            },
         ).also { it.start() }
 
         val component = ComponentName(this, RainNotificationListenerService::class.java)
@@ -64,7 +74,7 @@ class RainNotificationListenerService : NotificationListenerService() {
         mediaSessionManager = manager
         runCatching {
             manager?.addOnActiveSessionsChangedListener(activeSessionsListener, component, mainHandler)
-            handleControllersChanged(manager?.getActiveSessions(component))
+            refreshActiveSessions()
         }
 
         syncNotificationsNow()
@@ -82,12 +92,22 @@ class RainNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)
+        refreshActiveSessions()
         syncNotificationsNow()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         super.onNotificationRemoved(sbn)
+        refreshActiveSessions()
         syncNotificationsNow()
+    }
+
+    fun refreshActiveSessions() {
+        val manager = mediaSessionManager ?: (getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager)
+        val component = ComponentName(this, RainNotificationListenerService::class.java)
+        runCatching {
+            handleControllersChanged(manager?.getActiveSessions(component))
+        }
     }
 
     private fun handleControllersChanged(controllers: List<MediaController>?) {
@@ -113,7 +133,9 @@ class RainNotificationListenerService : NotificationListenerService() {
     }
 
     private fun cleanupListener() {
+        if (activeInstance === this) activeInstance = null
         mainHandler.removeCallbacks(progressTicker)
+        mainHandler.removeCallbacks(postCommandSyncRunnable)
         runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(activeSessionsListener) }
         volumeObserver?.stop()
         volumeObserver = null
@@ -124,5 +146,14 @@ class RainNotificationListenerService : NotificationListenerService() {
 
     companion object {
         private const val TICK_INTERVAL_MS = 10_000L
+
+        @Volatile
+        private var activeInstance: RainNotificationListenerService? = null
+
+        fun schedulePostCommandSync(delayMs: Long = 300L) {
+            val service = activeInstance ?: return
+            service.mainHandler.removeCallbacks(service.postCommandSyncRunnable)
+            service.mainHandler.postDelayed(service.postCommandSyncRunnable, delayMs.coerceAtLeast(0L))
+        }
     }
 }

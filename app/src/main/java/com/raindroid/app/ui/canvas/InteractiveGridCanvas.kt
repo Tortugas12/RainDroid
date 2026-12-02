@@ -8,22 +8,29 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,9 +43,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.raindroid.app.core.design.ColorMath
@@ -47,6 +56,7 @@ import com.raindroid.app.core.design.MeterStyle
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.core.design.SurfaceStyle
+import com.raindroid.app.core.design.ThemeTokens
 import com.raindroid.app.core.design.toComposeFontFamily
 import com.raindroid.app.data.db.PinnedNoteEntity
 import com.raindroid.app.data.db.SmartFolderEntity
@@ -57,11 +67,21 @@ import com.raindroid.app.data.repo.NotificationSummaryItem
 import com.raindroid.app.data.repo.WeatherSnapshot
 import com.raindroid.app.media.MediaTrackState
 import com.raindroid.app.widget.DecodedWidgetConfig
+import com.raindroid.app.widget.GridCanvasSpec
+import com.raindroid.app.widget.GridGeometryCalculator
 import com.raindroid.app.widget.GridLayoutReducer
+import com.raindroid.app.widget.GridRectDp
 import com.raindroid.app.widget.GridTileSpec
+import com.raindroid.app.widget.TileConfigCodec
 import com.raindroid.app.widget.WidgetModuleType
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 enum class SimulatedWallpaper(
     val label: String,
@@ -86,9 +106,24 @@ data class CanvasLivePreviewData(
     val folders: List<SmartFolderEntity>,
 )
 
+private enum class ResizeEdge { RIGHT, BOTTOM, LEFT, BOTTOM_RIGHT }
+
+private data class DragGhostState(
+    val tileId: String,
+    val col: Int,
+    val row: Int,
+    val colSpan: Int,
+    val rowSpan: Int,
+    val isResize: Boolean,
+)
+
 /**
- * Interactive drag-and-drop visual grid canvas backed by real live app data
- * over a selectable simulated wallpaper so FRAMELESS and FROSTED_GLASS HUDs preview faithfully.
+ * True 2D Direct-Manipulation Visual Grid Canvas backed by GridGeometryCalculator.
+ * Features:
+ * - Guaranteed pixel-identical heights for sibling cards and true rowSpan > 1 heights
+ * - Home-screen-style draggable edge & corner resize handles (Right, Bottom, Left, Bottom-Right)
+ * - Direct drag-to-move on tile body with translucent snap-ghost outline & colSpan×rowSpan badge
+ * - Interactive empty '+' cells + '+ Add Row' / '- Trim Row' bottom strip
  */
 @Composable
 fun InteractiveGridCanvas(
@@ -97,16 +132,17 @@ fun InteractiveGridCanvas(
     wallpaper: SimulatedWallpaper,
     selectedTileId: String?,
     isDesktopGrid: Boolean,
-    onSelectTile: (String) -> Unit,
-    onMoveTileByDelta: (tileId: String, deltaCols: Int, deltaRows: Int) -> Unit,
+    onSelectTile: (String?) -> Unit,
+    onTapEmptyCell: (col: Int, row: Int) -> Unit,
+    onMoveTileAbsolute: (tileId: String, targetCol: Int, targetRow: Int) -> Unit,
+    onResizeTileAbsolute: (tileId: String, newCol: Int, newColSpan: Int, newRowSpan: Int) -> Unit,
+    onAddRow: () -> Unit,
+    onTrimRow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val columns = GridLayoutReducer.effectiveColumns(config.canvasSpec, isDesktop = isDesktopGrid)
-    val reflowed = remember(config.canvasSpec, columns) {
-        GridLayoutReducer.reflowToColumns(config.canvasSpec, columns)
-    }
-    val rows = remember(reflowed) { reflowed.tiles.groupBy { it.row }.toSortedMap() }
     val tokens = config.themeTokens
+    val density = LocalDensity.current
+    var ghost by remember { mutableStateOf<DragGhostState?>(null) }
 
     val containerBg = when (config.containerSurfaceStyle) {
         SurfaceStyle.FRAMELESS -> Color.Transparent
@@ -119,7 +155,7 @@ fun InteractiveGridCanvas(
         SurfaceStyle.GRADIENT -> Color.Transparent
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
@@ -128,7 +164,8 @@ fun InteractiveGridCanvas(
                     colors = listOf(wallpaper.topColor, wallpaper.midColor, wallpaper.bottomColor),
                 ),
             )
-            .padding(16.dp),
+            .clickable(onClick = { onSelectTile(null) })
+            .padding(14.dp),
     ) {
         val containerShape = RoundedCornerShape(tokens.cornerRadiusDp.dp)
         val containerMod = Modifier
@@ -159,33 +196,142 @@ fun InteractiveGridCanvas(
             }
             .padding(10.dp)
 
-        Column(
-            modifier = containerMod,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            rows.values.forEach { rowTiles ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    rowTiles.sortedBy { it.col }.forEach { tile ->
-                        val appearance = ColorMath.resolveCardAppearance(
-                            tokens = tokens,
-                            containerStyle = config.containerSurfaceStyle,
-                            override = tile.styleOverride,
-                        )
-                        val isSelected = tile.id == selectedTileId
-                        LiveCanvasTile(
-                            tile = tile,
-                            appearance = appearance,
-                            liveData = liveData,
-                            isSelected = isSelected,
-                            modifier = Modifier.weight(tile.colSpan.toFloat().coerceAtLeast(1f)),
-                            onClick = { onSelectTile(tile.id) },
-                            onDraggedCells = { dx, dy -> onMoveTileByDelta(tile.id, dx, dy) },
+        BoxWithConstraints(modifier = containerMod) {
+            val grid = remember(config.canvasSpec, maxWidth, isDesktopGrid) {
+                GridGeometryCalculator.computeComposeGrid(
+                    spec = config.canvasSpec,
+                    availableWidthDp = maxWidth.value,
+                    isDesktop = isDesktopGrid,
+                    cellHeightDp = 88f,
+                    gapDp = 8f,
+                )
+            }
+            val cellStepXPx = with(density) { (grid.cellWidthDp + grid.gapDp).dp.toPx() }.coerceAtLeast(1f)
+            val cellStepYPx = with(density) { (grid.cellHeightDp + grid.gapDp).dp.toPx() }.coerceAtLeast(1f)
+            val accentColor = Color(ColorMath.parseHex(tokens.accentHex, 0xFF38BDF8.toInt()))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(grid.totalHeightDp.dp),
+            ) {
+                // 1. Subtle interactive empty '+' grid cells
+                grid.emptyCells.forEach { empty ->
+                    Box(
+                        modifier = Modifier
+                            .offset(x = empty.xDp.dp, y = empty.yDp.dp)
+                            .size(width = empty.widthDp.dp, height = empty.heightDp.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(
+                                BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                RoundedCornerShape(14.dp),
+                            )
+                            .background(Color.White.copy(alpha = 0.03f))
+                            .clickable { onTapEmptyCell(empty.col, empty.row) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(RainDroidIcons.Add),
+                            contentDescription = "Add card at cell",
+                            tint = Color.White.copy(alpha = 0.32f),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
+                }
+
+                // 2. Positioned tiles (exact 2D bounds, drag-to-move, home-screen resize handles)
+                grid.tiles.forEach { positioned ->
+                    val tile = positioned.tile
+                    val rect = positioned.rect
+                    val isSelected = tile.id == selectedTileId
+                    val appearance = ColorMath.resolveCardAppearance(
+                        tokens = tokens,
+                        containerStyle = config.containerSurfaceStyle,
+                        override = tile.styleOverride,
+                    )
+
+                    DirectManipulationTileBox(
+                        tile = tile,
+                        rect = rect,
+                        appearance = appearance,
+                        liveData = liveData,
+                        isSelected = isSelected,
+                        columns = grid.columns,
+                        totalRows = grid.totalRows,
+                        cellStepXPx = cellStepXPx,
+                        cellStepYPx = cellStepYPx,
+                        onSelect = { onSelectTile(tile.id) },
+                        onGhostChanged = { ghost = it },
+                        onCommitMove = { c, r ->
+                            ghost = null
+                            onMoveTileAbsolute(tile.id, c, r)
+                        },
+                        onCommitResize = { newCol, newColSpan, newRowSpan ->
+                            ghost = null
+                            onResizeTileAbsolute(tile.id, newCol, newColSpan, newRowSpan)
+                        },
+                    )
+                }
+
+                // 3. Live translucent magnetic snap-ghost overlay + colSpan×rowSpan badge
+                ghost?.let { g ->
+                    val ghostRect = GridGeometryCalculator.cellRect(
+                        col = g.col,
+                        row = g.row,
+                        colSpan = g.colSpan,
+                        rowSpan = g.rowSpan,
+                        cellWidthDp = grid.cellWidthDp,
+                        cellHeightDp = grid.cellHeightDp,
+                        gapDp = grid.gapDp,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .offset(x = ghostRect.xDp.dp, y = ghostRect.yDp.dp)
+                            .size(width = ghostRect.widthDp.dp, height = ghostRect.heightDp.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(accentColor.copy(alpha = 0.22f))
+                            .border(BorderStroke(2.dp, accentColor), RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.TopEnd,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = accentColor,
+                            modifier = Modifier.padding(6.dp),
+                        ) {
+                            Text(
+                                text = "${g.colSpan}×${g.rowSpan}",
+                                color = Color(0xFF081018),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Expandable '+ Add Row' / '- Trim Row' bottom strip
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onAddRow) {
+                Icon(
+                    painter = painterResource(RainDroidIcons.Add),
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(text = "Add Row", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+            }
+            val occupiedBottom = config.canvasSpec.tiles.maxOfOrNull { it.row + it.rowSpan } ?: 1
+            if (GridLayoutReducer.totalVisibleRows(config.canvasSpec) > occupiedBottom.coerceAtLeast(1)) {
+                TextButton(onClick = onTrimRow) {
+                    Text(text = "Trim Row", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
                 }
             }
         }
@@ -193,24 +339,253 @@ fun InteractiveGridCanvas(
 }
 
 @Composable
-private fun LiveCanvasTile(
+private fun DirectManipulationTileBox(
     tile: GridTileSpec,
+    rect: GridRectDp,
     appearance: ResolvedCardAppearance,
     liveData: CanvasLivePreviewData,
     isSelected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-    onDraggedCells: (Int, Int) -> Unit,
+    columns: Int,
+    totalRows: Int,
+    cellStepXPx: Float,
+    cellStepYPx: Float,
+    onSelect: () -> Unit,
+    onGhostChanged: (DragGhostState?) -> Unit,
+    onCommitMove: (Int, Int) -> Unit,
+    onCommitResize: (Int, Int, Int) -> Unit,
 ) {
-    var accumX by remember(tile.id) { mutableFloatStateOf(0f) }
-    var accumY by remember(tile.id) { mutableFloatStateOf(0f) }
     val shape = RoundedCornerShape(appearance.cornerRadiusDp.dp)
     val isFrameless = appearance.surfaceStyle == SurfaceStyle.FRAMELESS
+    val accent = Color(appearance.accentArgb)
+
+    var moveAccumX by remember(tile.id) { mutableFloatStateOf(0f) }
+    var moveAccumY by remember(tile.id) { mutableFloatStateOf(0f) }
+
+    Box(
+        modifier = Modifier
+            .offset(x = rect.xDp.dp, y = rect.yDp.dp)
+            .size(width = rect.widthDp.dp, height = rect.heightDp.dp),
+    ) {
+        // Card surface + Drag-to-move on body
+        val cardMod = Modifier
+            .fillMaxSize()
+            .clip(shape)
+            .let { m ->
+                when {
+                    isFrameless -> m
+                    appearance.surfaceStyle == SurfaceStyle.GRADIENT -> m.background(
+                        Brush.linearGradient(listOf(Color(appearance.backgroundArgb), Color(appearance.gradientEndArgb))),
+                    )
+                    else -> m.background(Color(appearance.backgroundArgb))
+                }
+            }
+            .let { m ->
+                when {
+                    isSelected -> m.border(BorderStroke(2.dp, accent), shape)
+                    !isFrameless && appearance.borderWidthDp > 0f -> m.border(
+                        BorderStroke(appearance.borderWidthDp.dp, Color(appearance.borderArgb)),
+                        shape,
+                    )
+                    else -> m
+                }
+            }
+            .pointerInput(tile.id, tile.col, tile.row, columns, totalRows) {
+                detectDragGestures(
+                    onDragStart = {
+                        onSelect()
+                        moveAccumX = 0f
+                        moveAccumY = 0f
+                        onGhostChanged(DragGhostState(tile.id, tile.col, tile.row, tile.colSpan, tile.rowSpan, false))
+                    },
+                    onDragCancel = { onGhostChanged(null) },
+                    onDragEnd = {
+                        val dCol = (moveAccumX / cellStepXPx).roundToInt()
+                        val dRow = (moveAccumY / cellStepYPx).roundToInt()
+                        val nextCol = (tile.col + dCol).coerceIn(0, (columns - tile.colSpan).coerceAtLeast(0))
+                        val nextRow = (tile.row + dRow).coerceIn(0, (GridLayoutReducer.MAX_ROWS - tile.rowSpan).coerceAtLeast(0))
+                        onCommitMove(nextCol, nextRow)
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        moveAccumX += dragAmount.x
+                        moveAccumY += dragAmount.y
+                        val dCol = (moveAccumX / cellStepXPx).roundToInt()
+                        val dRow = (moveAccumY / cellStepYPx).roundToInt()
+                        val nextCol = (tile.col + dCol).coerceIn(0, (columns - tile.colSpan).coerceAtLeast(0))
+                        val nextRow = (tile.row + dRow).coerceIn(0, (GridLayoutReducer.MAX_ROWS - tile.rowSpan).coerceAtLeast(0))
+                        onGhostChanged(DragGhostState(tile.id, nextCol, nextRow, tile.colSpan, tile.rowSpan, false))
+                    },
+                )
+            }
+            .clickable(onClick = onSelect)
+            .padding(appearance.density.paddingDp.dp)
+
+        LiveTilePreviewContent(
+            tile = tile,
+            appearance = appearance,
+            liveData = liveData,
+            modifier = cardMod,
+        )
+
+        // Home-screen-style draggable edge & corner resize handles on the selected tile
+        if (isSelected) {
+            ResizeDragHandle(
+                edge = ResizeEdge.RIGHT,
+                tile = tile,
+                columns = columns,
+                cellStepXPx = cellStepXPx,
+                cellStepYPx = cellStepYPx,
+                accent = accent,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(28.dp),
+                onGhostChanged = onGhostChanged,
+                onCommitResize = onCommitResize,
+            )
+            ResizeDragHandle(
+                edge = ResizeEdge.LEFT,
+                tile = tile,
+                columns = columns,
+                cellStepXPx = cellStepXPx,
+                cellStepYPx = cellStepYPx,
+                accent = accent,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(28.dp),
+                onGhostChanged = onGhostChanged,
+                onCommitResize = onCommitResize,
+            )
+            ResizeDragHandle(
+                edge = ResizeEdge.BOTTOM,
+                tile = tile,
+                columns = columns,
+                cellStepXPx = cellStepXPx,
+                cellStepYPx = cellStepYPx,
+                accent = accent,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .size(28.dp),
+                onGhostChanged = onGhostChanged,
+                onCommitResize = onCommitResize,
+            )
+            ResizeDragHandle(
+                edge = ResizeEdge.BOTTOM_RIGHT,
+                tile = tile,
+                columns = columns,
+                cellStepXPx = cellStepXPx,
+                cellStepYPx = cellStepYPx,
+                accent = accent,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(28.dp),
+                onGhostChanged = onGhostChanged,
+                onCommitResize = onCommitResize,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ResizeDragHandle(
+    edge: ResizeEdge,
+    tile: GridTileSpec,
+    columns: Int,
+    cellStepXPx: Float,
+    cellStepYPx: Float,
+    accent: Color,
+    modifier: Modifier,
+    onGhostChanged: (DragGhostState?) -> Unit,
+    onCommitResize: (newCol: Int, newColSpan: Int, newRowSpan: Int) -> Unit,
+) {
+    var accumX by remember(tile.id, edge) { mutableFloatStateOf(0f) }
+    var accumY by remember(tile.id, edge) { mutableFloatStateOf(0f) }
+
+    fun computeTarget(): Triple<Int, Int, Int> {
+        val dCols = (accumX / cellStepXPx).roundToInt()
+        val dRows = (accumY / cellStepYPx).roundToInt()
+        return when (edge) {
+            ResizeEdge.RIGHT -> {
+                val maxSpan = (columns - tile.col).coerceAtLeast(1)
+                Triple(tile.col, (tile.colSpan + dCols).coerceIn(1, maxSpan), tile.rowSpan)
+            }
+            ResizeEdge.LEFT -> {
+                val rightEdge = tile.col + tile.colSpan
+                val nextCol = (tile.col + dCols).coerceIn(0, rightEdge - 1)
+                val nextSpan = (rightEdge - nextCol).coerceIn(1, columns)
+                Triple(nextCol, nextSpan, tile.rowSpan)
+            }
+            ResizeEdge.BOTTOM -> {
+                Triple(tile.col, tile.colSpan, (tile.rowSpan + dRows).coerceIn(1, 4))
+            }
+            ResizeEdge.BOTTOM_RIGHT -> {
+                val maxSpan = (columns - tile.col).coerceAtLeast(1)
+                Triple(
+                    tile.col,
+                    (tile.colSpan + dCols).coerceIn(1, maxSpan),
+                    (tile.rowSpan + dRows).coerceIn(1, 4),
+                )
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier.pointerInput(tile.id, tile.col, tile.row, tile.colSpan, tile.rowSpan, edge) {
+            detectDragGestures(
+                onDragStart = {
+                    accumX = 0f
+                    accumY = 0f
+                    onGhostChanged(DragGhostState(tile.id, tile.col, tile.row, tile.colSpan, tile.rowSpan, true))
+                },
+                onDragCancel = { onGhostChanged(null) },
+                onDragEnd = {
+                    val (nextCol, nextColSpan, nextRowSpan) = computeTarget()
+                    onCommitResize(nextCol, nextColSpan, nextRowSpan)
+                },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    accumX += dragAmount.x
+                    accumY += dragAmount.y
+                    val (nextCol, nextColSpan, nextRowSpan) = computeTarget()
+                    onGhostChanged(DragGhostState(tile.id, nextCol, tile.row, nextColSpan, nextRowSpan, true))
+                },
+            )
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        val pillShape = if (edge == ResizeEdge.BOTTOM_RIGHT) CircleShape else RoundedCornerShape(4.dp)
+        val dotW = when (edge) {
+            ResizeEdge.BOTTOM -> 18.dp
+            ResizeEdge.BOTTOM_RIGHT -> 12.dp
+            else -> 6.dp
+        }
+        val dotH = when (edge) {
+            ResizeEdge.RIGHT, ResizeEdge.LEFT -> 18.dp
+            ResizeEdge.BOTTOM_RIGHT -> 12.dp
+            else -> 6.dp
+        }
+        Box(
+            modifier = Modifier
+                .size(width = dotW, height = dotH)
+                .clip(pillShape)
+                .background(accent)
+                .border(1.dp, Color.White, pillShape),
+        )
+    }
+}
+
+@Composable
+private fun LiveTilePreviewContent(
+    tile: GridTileSpec,
+    appearance: ResolvedCardAppearance,
+    liveData: CanvasLivePreviewData,
+    modifier: Modifier = Modifier,
+) {
     val family = appearance.fontFamily.toComposeFontFamily()
     val scale = appearance.textScale.multiplier
     val onSurface = Color(appearance.onSurfaceArgb)
     val muted = Color(appearance.mutedTextArgb)
     val accent = Color(appearance.accentArgb)
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
 
     val alignment = when (appearance.horizontalAlignment) {
         HorizontalAlignChoice.START -> Alignment.Start
@@ -218,55 +593,10 @@ private fun LiveCanvasTile(
         HorizontalAlignChoice.END -> Alignment.End
     }
 
-    val tileMod = modifier
-        .clip(shape)
-        .let { m ->
-            when {
-                isFrameless -> m
-                appearance.surfaceStyle == SurfaceStyle.GRADIENT -> m.background(
-                    Brush.linearGradient(listOf(Color(appearance.backgroundArgb), Color(appearance.gradientEndArgb))),
-                )
-                else -> m.background(Color(appearance.backgroundArgb))
-            }
-        }
-        .let { m ->
-            when {
-                isSelected -> m.border(BorderStroke(2.dp, accent), shape)
-                !isFrameless && appearance.borderWidthDp > 0f -> m.border(
-                    BorderStroke(appearance.borderWidthDp.dp, Color(appearance.borderArgb)),
-                    shape,
-                )
-                else -> m
-            }
-        }
-        .pointerInput(tile.id) {
-            detectDragGestures(
-                onDragStart = {
-                    accumX = 0f
-                    accumY = 0f
-                },
-                onDragEnd = {
-                    val deltaCols = (accumX / 90f).toInt()
-                    val deltaRows = (accumY / 90f).toInt()
-                    if (deltaCols != 0 || deltaRows != 0) {
-                        onDraggedCells(deltaCols, deltaRows)
-                    }
-                    accumX = 0f
-                    accumY = 0f
-                },
-                onDrag = { change, dragAmount ->
-                    change.consume()
-                    accumX += dragAmount.x
-                    accumY += dragAmount.y
-                },
-            )
-        }
-        .clickable(onClick = onClick)
-        .padding(appearance.density.paddingDp.dp)
-
     Column(
-        modifier = tileMod,
+        modifier = modifier,
         horizontalAlignment = alignment,
+        verticalArrangement = Arrangement.Center,
     ) {
         if (appearance.showHeader) {
             Row(
@@ -278,24 +608,23 @@ private fun LiveCanvasTile(
                         painter = painterResource(moduleIconRes(tile.moduleType)),
                         contentDescription = null,
                         tint = accent,
-                        modifier = Modifier.size(13.dp),
+                        modifier = Modifier.size(12.dp),
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                 }
                 Text(
-                    text = (appearance.customTitle?.takeIf { it.isNotBlank() } ?: tile.moduleType.label).uppercase(),
+                    text = (appearance.customTitle?.takeIf { it.isNotBlank() } ?: tile.moduleType.label).uppercase(locale),
                     color = muted,
                     fontFamily = family,
-                    fontSize = (10f * scale).sp,
+                    fontSize = (9f * scale).sp,
                     letterSpacing = appearance.letterSpacingSp.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(3.dp))
         }
 
-        val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
         when (tile.moduleType) {
             WidgetModuleType.CLOCK -> {
                 val now = LocalDateTime.now()
@@ -305,15 +634,19 @@ private fun LiveCanvasTile(
                     color = onSurface,
                     fontFamily = family,
                     fontWeight = FontWeight.Bold,
-                    fontSize = (24f * scale).sp,
-                    letterSpacing = appearance.letterSpacingSp.sp,
+                    fontSize = (22f * scale).sp,
+                    maxLines = 1,
                 )
                 Text(
                     text = now.format(DateTimeFormatter.ofPattern("EEE, MMM d", locale)).uppercase(locale),
                     color = muted,
                     fontFamily = family,
-                    fontSize = (11f * scale).sp,
+                    fontSize = (10f * scale).sp,
+                    maxLines = 1,
                 )
+            }
+            WidgetModuleType.ANALOG_CLOCK -> {
+                MiniAnalogDial(accent = accent, onSurface = onSurface)
             }
             WidgetModuleType.WEATHER -> {
                 val w = liveData.weather
@@ -328,7 +661,7 @@ private fun LiveCanvasTile(
                     text = w?.conditionLabel ?: liveData.preferences.weatherLocationLabel,
                     color = muted,
                     fontFamily = family,
-                    fontSize = (11f * scale).sp,
+                    fontSize = (10f * scale).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -352,6 +685,7 @@ private fun LiveCanvasTile(
                             color = onSurface,
                             fontFamily = family,
                             fontSize = (11f * scale).sp,
+                            maxLines = 1,
                         )
                     }
                     MeterStyle.LINEAR_BAR, MeterStyle.SEGMENTED_PILL -> {
@@ -360,7 +694,8 @@ private fun LiveCanvasTile(
                                 text = "BAT ${t.batteryPercent}% · RAM ${t.ramUsedPercent}% · ${t.networkLabel}",
                                 color = onSurface,
                                 fontFamily = family,
-                                fontSize = (11f * scale).sp,
+                                fontSize = (10f * scale).sp,
+                                maxLines = 1,
                             )
                             LinearProgressIndicator(
                                 progress = { t.batteryPercent / 100f },
@@ -375,10 +710,20 @@ private fun LiveCanvasTile(
                     }
                 }
             }
+            WidgetModuleType.BATTERY_DETAIL -> {
+                val t = liveData.telemetry
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MiniComposeArcGauge(if (t.isCharging) "CHG" else "BAT", t.batteryPercent, accent, onSurface)
+                    Column {
+                        Text(text = "${t.batteryPercent}%", color = onSurface, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(text = if (t.isCharging) "Charging" else t.networkLabel, color = muted, fontSize = 10.sp)
+                    }
+                }
+            }
             WidgetModuleType.MEDIA -> {
                 val track = liveData.mediaTrack
                 Text(
-                    text = track.title.ifBlank { "Ready for ${track.source.displayName}" },
+                    text = track.title.ifBlank { "Ready to Play" },
                     color = onSurface,
                     fontFamily = family,
                     fontWeight = FontWeight.SemiBold,
@@ -387,7 +732,7 @@ private fun LiveCanvasTile(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = track.artist.ifBlank { track.source.displayName },
+                    text = "${track.artist.ifBlank { track.source.displayName }} · ${if (track.isPlaying) "Playing" else "Paused"}",
                     color = muted,
                     fontFamily = family,
                     fontSize = (10f * scale).sp,
@@ -401,7 +746,7 @@ private fun LiveCanvasTile(
                     text = ev?.title ?: "Clear schedule ahead",
                     color = onSurface,
                     fontFamily = family,
-                    fontSize = (12f * scale).sp,
+                    fontSize = (11f * scale).sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -412,7 +757,7 @@ private fun LiveCanvasTile(
                     text = n?.title ?: "All caught up",
                     color = onSurface,
                     fontFamily = family,
-                    fontSize = (12f * scale).sp,
+                    fontSize = (11f * scale).sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -420,12 +765,40 @@ private fun LiveCanvasTile(
             WidgetModuleType.NOTES -> {
                 val note = liveData.notes.firstOrNull { it.isPinned } ?: liveData.notes.firstOrNull()
                 Text(
-                    text = note?.title ?: "No pinned notes",
+                    text = note?.title ?: "Pinned Notes",
                     color = onSurface,
                     fontFamily = family,
-                    fontSize = (12f * scale).sp,
+                    fontSize = (11f * scale).sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            WidgetModuleType.COUNTDOWN -> {
+                val cfg = TileConfigCodec.decodeCountdown(tile.customConfigJson)
+                val target = runCatching { LocalDate.parse(cfg.targetDateIso) }.getOrNull() ?: LocalDate.now().plusDays(30)
+                val days = ChronoUnit.DAYS.between(LocalDate.now(), target)
+                Text(
+                    text = if (days >= 0) "${days}d" else "+${-days}d",
+                    color = accent,
+                    fontFamily = family,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (20f * scale).sp,
+                )
+                Text(text = cfg.eventTitle, color = muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            WidgetModuleType.FOCUS_TIMER -> {
+                val rem = liveData.preferences.focusTimerRemainingSeconds
+                Text(
+                    text = String.format(Locale.US, "%02d:%02d", rem / 60, rem % 60),
+                    color = onSurface,
+                    fontFamily = family,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (18f * scale).sp,
+                )
+                Text(
+                    text = if (liveData.preferences.focusTimerRunning) "Focus Active" else "Tap Start on widget",
+                    color = accent,
+                    fontSize = 10.sp,
                 )
             }
             WidgetModuleType.SMART_FOLDER -> {
@@ -441,14 +814,206 @@ private fun LiveCanvasTile(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            WidgetModuleType.QUICK_DOCK -> {
+                val folder = tile.folderId?.let { id -> liveData.folders.firstOrNull { it.folderId == id } }
+                    ?: liveData.folders.firstOrNull()
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    repeat(4) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(accent.copy(alpha = 0.22f)),
+                        )
+                    }
+                    Text(
+                        text = folder?.name ?: "Dock",
+                        color = muted,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            WidgetModuleType.CUSTOM_BANNER -> {
+                val cfg = TileConfigCodec.decodeBanner(tile.customConfigJson)
+                Text(
+                    text = cfg.headline,
+                    color = onSurface,
+                    fontFamily = family,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (16f * scale).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (cfg.subtitle.isNotBlank()) {
+                    Text(text = cfg.subtitle, color = accent, fontSize = 10.sp, maxLines = 1)
+                }
+            }
             WidgetModuleType.COMMAND_PILL -> {
                 Text(
                     text = "Search apps, folders, math…",
                     color = muted,
                     fontFamily = family,
-                    fontSize = (12f * scale).sp,
+                    fontSize = (11f * scale).sp,
+                    maxLines = 1,
                 )
             }
+        }
+    }
+}
+
+/**
+ * Reusable scaled visual thumbnail rendered inside WidgetsHubScreen (Graphical Widget Browser)
+ * and WidgetCanvasActivity (Automatic Placement Picker).
+ */
+@Composable
+fun CanvasMiniaturePreview(
+    canvasSpec: GridCanvasSpec,
+    themeTokens: ThemeTokens,
+    containerSurfaceStyle: SurfaceStyle,
+    modifier: Modifier = Modifier,
+    height: Dp = 112.dp,
+) {
+    val bgColor = Color(ColorMath.parseHex(themeTokens.backgroundHex, 0xFF0D1117.toInt()))
+    val accent = Color(ColorMath.parseHex(themeTokens.accentHex, 0xFF38BDF8.toInt()))
+    val onSurface = Color(ColorMath.parseHex(themeTokens.onSurfaceHex, 0xFFF8FAFC.toInt()))
+    val isFrameless = containerSurfaceStyle == SurfaceStyle.FRAMELESS
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF071326), Color(0xFF102A43), Color(0xFF1B1F3A)),
+                ),
+            )
+            .padding(8.dp),
+    ) {
+        val innerW = maxWidth.value
+        val innerH = (maxHeight.value - 8f).coerceAtLeast(48f)
+        val glanceLayout = remember(canvasSpec, innerW, innerH) {
+            GridGeometryCalculator.computeGlanceGrid(
+                spec = canvasSpec,
+                containerWidthDp = innerW - 12f,
+                containerHeightDp = innerH - 12f,
+                isDesktop = false,
+                gapDp = 4f,
+            )
+        }
+        val frameShape = RoundedCornerShape(12.dp)
+        val frameMod = Modifier
+            .fillMaxSize()
+            .clip(frameShape)
+            .let { m ->
+                if (isFrameless) m
+                else m.background(bgColor.copy(alpha = themeTokens.surfaceAlpha.coerceIn(0.45f, 0.96f)))
+                    .border(1.dp, accent.copy(alpha = 0.28f), frameShape)
+            }
+            .padding(6.dp)
+
+        Column(
+            modifier = frameMod,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            glanceLayout.bands.forEach { band ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(band.rowSpan.toFloat()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    band.columns.forEach { colStack ->
+                        Column(
+                            modifier = Modifier
+                                .weight(colStack.colSpan.toFloat())
+                                .fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            colStack.slots.forEach { slot ->
+                                val appearance = ColorMath.resolveCardAppearance(
+                                    tokens = themeTokens,
+                                    containerStyle = containerSurfaceStyle,
+                                    override = slot.tile.styleOverride,
+                                )
+                                val tileShape = RoundedCornerShape(7.dp)
+                                val tileFrameless = appearance.surfaceStyle == SurfaceStyle.FRAMELESS
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(slot.tile.rowSpan.toFloat())
+                                        .clip(tileShape)
+                                        .background(
+                                            if (tileFrameless) Color.Transparent
+                                            else Color(appearance.backgroundArgb),
+                                        )
+                                        .border(
+                                            width = if (tileFrameless) 0.5.dp else 0.75.dp,
+                                            color = if (tileFrameless) onSurface.copy(alpha = 0.22f) else accent.copy(alpha = 0.35f),
+                                            shape = tileShape,
+                                        )
+                                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(moduleIconRes(slot.tile.moduleType)),
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                    Text(
+                                        text = slot.tile.moduleType.label,
+                                        color = onSurface,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniAnalogDial(
+    accent: Color,
+    onSurface: Color,
+) {
+    val now = LocalDateTime.now()
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(56.dp)) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val r = size.minDimension * 0.45f
+            drawCircle(color = onSurface.copy(alpha = 0.32f), radius = r, style = Stroke(width = 2.dp.toPx()))
+            val hourRad = Math.toRadians(((now.hour % 12) + now.minute / 60.0) * 30.0 - 90.0)
+            val minRad = Math.toRadians(now.minute * 6.0 - 90.0)
+            drawLine(
+                color = onSurface,
+                start = Offset(cx, cy),
+                end = Offset(cx + (cos(hourRad) * r * 0.52f).toFloat(), cy + (sin(hourRad) * r * 0.52f).toFloat()),
+                strokeWidth = 3.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = accent,
+                start = Offset(cx, cy),
+                end = Offset(cx + (cos(minRad) * r * 0.74f).toFloat(), cy + (sin(minRad) * r * 0.74f).toFloat()),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            drawCircle(color = accent, radius = 3.dp.toPx())
         }
     }
 }
@@ -461,11 +1026,11 @@ private fun MiniComposeArcGauge(
     textColor: Color,
 ) {
     Box(
-        modifier = Modifier.size(46.dp),
+        modifier = Modifier.size(44.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(44.dp)) {
-            val stroke = 4.dp.toPx()
+        Canvas(modifier = Modifier.size(42.dp)) {
+            val stroke = 3.5.dp.toPx()
             val inset = stroke / 2f
             val arcSize = Size(size.width - stroke, size.height - stroke)
             drawArc(
@@ -488,20 +1053,23 @@ private fun MiniComposeArcGauge(
             )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(text = "$percent%", color = textColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(text = "$percent%", color = textColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text(text = label, color = textColor.copy(alpha = 0.7f), fontSize = 7.sp)
         }
     }
 }
 
-private fun moduleIconRes(type: WidgetModuleType): Int = when (type) {
-    WidgetModuleType.CLOCK -> RainDroidIcons.Clock
+fun moduleIconRes(type: WidgetModuleType): Int = when (type) {
+    WidgetModuleType.CLOCK, WidgetModuleType.ANALOG_CLOCK -> RainDroidIcons.Clock
     WidgetModuleType.WEATHER -> RainDroidIcons.WeatherPartly
-    WidgetModuleType.CALENDAR -> RainDroidIcons.Calendar
+    WidgetModuleType.CALENDAR, WidgetModuleType.COUNTDOWN -> RainDroidIcons.Calendar
     WidgetModuleType.MEDIA -> RainDroidIcons.Play
     WidgetModuleType.NOTIFICATIONS -> RainDroidIcons.Notifications
     WidgetModuleType.NOTES -> RainDroidIcons.Note
-    WidgetModuleType.SMART_FOLDER -> RainDroidIcons.Folder
+    WidgetModuleType.SMART_FOLDER, WidgetModuleType.QUICK_DOCK -> RainDroidIcons.Folder
     WidgetModuleType.TELEMETRY -> RainDroidIcons.Ram
+    WidgetModuleType.BATTERY_DETAIL -> RainDroidIcons.Battery
+    WidgetModuleType.FOCUS_TIMER -> RainDroidIcons.SleepTimer
+    WidgetModuleType.CUSTOM_BANNER -> RainDroidIcons.SkinPack
     WidgetModuleType.COMMAND_PILL -> RainDroidIcons.Command
 }

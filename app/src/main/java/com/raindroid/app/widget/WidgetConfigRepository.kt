@@ -5,6 +5,9 @@ import com.raindroid.app.core.design.CardStyleOverride
 import com.raindroid.app.core.design.SkinPack
 import com.raindroid.app.core.design.SurfaceStyle
 import com.raindroid.app.core.design.ThemeTokens
+import com.raindroid.app.core.design.WidgetDesignTemplate
+import com.raindroid.app.data.db.SavedWidgetDesignDao
+import com.raindroid.app.data.db.SavedWidgetDesignEntity
 import com.raindroid.app.data.db.StylePresetDao
 import com.raindroid.app.data.db.StylePresetEntity
 import com.raindroid.app.data.db.WidgetConfigDao
@@ -29,15 +32,23 @@ data class DecodedWidgetConfig(
 class WidgetConfigRepository(
     private val widgetConfigDao: WidgetConfigDao,
     private val stylePresetDao: StylePresetDao,
+    private val savedWidgetDesignDao: SavedWidgetDesignDao,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     val configsFlow: Flow<List<WidgetConfigEntity>> = widgetConfigDao.observeAll()
     val customPresetsFlow: Flow<List<StylePresetEntity>> = stylePresetDao.observeAll()
+    val savedDesignsFlow: Flow<List<SavedWidgetDesignEntity>> = savedWidgetDesignDao.observeAll()
 
     suspend fun getAllRaw(): List<WidgetConfigEntity> = widgetConfigDao.getAll()
 
     suspend fun getAllPresetsRaw(): List<StylePresetEntity> = stylePresetDao.getAll()
+
+    suspend fun getAllSavedDesignsRaw(): List<SavedWidgetDesignEntity> = savedWidgetDesignDao.getAll()
+
+    suspend fun getExistingConfig(appWidgetId: Int): DecodedWidgetConfig? {
+        return widgetConfigDao.getById(appWidgetId)?.let { decode(it) }
+    }
 
     suspend fun getOrCreateConfig(
         appWidgetId: Int,
@@ -67,6 +78,80 @@ class WidgetConfigRepository(
         widgetConfigDao.deleteById(appWidgetId)
     }
 
+    suspend fun saveWidgetDesign(
+        config: DecodedWidgetConfig,
+        designId: String? = null,
+        category: String = "Custom",
+    ): SavedWidgetDesignEntity {
+        val entity = SavedWidgetDesignEntity(
+            designId = designId ?: "design_${UUID.randomUUID().toString().take(8)}",
+            name = config.displayName.trim().ifBlank { "Custom Widget" },
+            category = category,
+            archetype = config.archetype.name,
+            canvasSpecJson = json.encodeToString(config.canvasSpec),
+            themeTokensJson = json.encodeToString(config.themeTokens.clamped()),
+            containerSurfaceStyle = config.containerSurfaceStyle.name,
+            updatedAtEpochMs = System.currentTimeMillis(),
+        )
+        savedWidgetDesignDao.upsert(entity)
+        return entity
+    }
+
+    suspend fun deleteSavedDesign(designId: String) {
+        savedWidgetDesignDao.deleteById(designId)
+    }
+
+    fun decodeSavedDesign(entity: SavedWidgetDesignEntity): WidgetDesignTemplate {
+        val archetype = runCatching { WidgetArchetype.valueOf(entity.archetype) }
+            .getOrDefault(WidgetArchetype.FULL_DECK)
+        val surface = runCatching { SurfaceStyle.valueOf(entity.containerSurfaceStyle) }
+            .getOrDefault(SurfaceStyle.FROSTED_GLASS)
+        val canvas = runCatching { json.decodeFromString<GridCanvasSpec>(entity.canvasSpecJson) }
+            .getOrDefault(defaultCanvasForArchetype(archetype, null))
+        val tokens = runCatching { json.decodeFromString<ThemeTokens>(entity.themeTokensJson) }
+            .getOrDefault(BuiltInSkinPacks.frostedGlassDeck.themeTokens)
+        return WidgetDesignTemplate(
+            designId = entity.designId,
+            name = entity.name.ifBlank { "Custom Widget" },
+            category = entity.category,
+            tagline = "${canvas.tiles.size} cards · ${surface.displayName}",
+            archetype = archetype,
+            containerSurfaceStyle = surface,
+            themeTokens = tokens.clamped(),
+            canvasSpec = canvas,
+            isBuiltIn = false,
+        )
+    }
+
+    fun instantiateFromTemplate(
+        appWidgetId: Int,
+        template: WidgetDesignTemplate,
+        defaultFolderId: String? = null,
+    ): DecodedWidgetConfig {
+        val normalizedCanvas = template.canvasSpec.copy(
+            tiles = template.canvasSpec.tiles.map { t ->
+                if ((t.moduleType == WidgetModuleType.SMART_FOLDER || t.moduleType == WidgetModuleType.QUICK_DOCK) &&
+                    t.folderId == null
+                ) {
+                    t.copy(folderId = defaultFolderId)
+                } else {
+                    t
+                }
+            },
+        )
+        return DecodedWidgetConfig(
+            appWidgetId = appWidgetId,
+            displayName = template.name,
+            archetype = template.archetype,
+            canvasSpec = normalizedCanvas,
+            themeTokens = template.themeTokens.clamped(),
+            containerSurfaceStyle = template.containerSurfaceStyle,
+            profileId = "default",
+            showSettingsGear = template.archetype != WidgetArchetype.COMMAND_PILL,
+            updatedAtEpochMs = System.currentTimeMillis(),
+        )
+    }
+
     suspend fun applyThemeToAllWidgets(
         tokens: ThemeTokens,
         surfaceStyle: SurfaceStyle,
@@ -82,21 +167,6 @@ class WidgetConfigRepository(
             )
         }
         widgetConfigDao.upsertAll(updated)
-    }
-
-    suspend fun applySkinPackToWidget(appWidgetId: Int, skinPack: SkinPack) {
-        val existing = getOrCreateConfig(appWidgetId)
-        val updated = existing.copy(
-            themeTokens = skinPack.themeTokens,
-            containerSurfaceStyle = skinPack.containerSurfaceStyle,
-            canvasSpec = if (existing.archetype == WidgetArchetype.FULL_DECK || existing.archetype == WidgetArchetype.MODULAR_GRID) {
-                skinPack.sampleCanvasSpec
-            } else {
-                existing.canvasSpec
-            },
-            updatedAtEpochMs = System.currentTimeMillis(),
-        )
-        saveConfig(updated)
     }
 
     suspend fun saveCustomPreset(
@@ -117,31 +187,6 @@ class WidgetConfigRepository(
         )
         stylePresetDao.upsert(entity)
         return entity
-    }
-
-    suspend fun deleteCustomPreset(presetId: String) {
-        stylePresetDao.deleteById(presetId)
-    }
-
-    fun decodePresetToSkinPack(entity: StylePresetEntity): SkinPack {
-        val tokens = runCatching { json.decodeFromString<ThemeTokens>(entity.themeTokensJson) }
-            .getOrDefault(BuiltInSkinPacks.frostedGlassDeck.themeTokens)
-        val surface = runCatching { SurfaceStyle.valueOf(entity.containerSurfaceStyle) }
-            .getOrDefault(SurfaceStyle.FROSTED_GLASS)
-        val override = runCatching { json.decodeFromString<CardStyleOverride>(entity.defaultCardOverrideJson) }
-            .getOrDefault(CardStyleOverride())
-        val canvas = runCatching { json.decodeFromString<GridCanvasSpec>(entity.sampleCanvasSpecJson) }
-            .getOrDefault(BuiltInSkinPacks.frostedGlassDeck.sampleCanvasSpec)
-        return SkinPack(
-            id = entity.presetId,
-            name = entity.name,
-            tagline = "Saved custom RainDroid skin",
-            themePresetId = tokens.presetId,
-            containerSurfaceStyle = surface,
-            themeTokens = tokens,
-            defaultCardOverride = override,
-            sampleCanvasSpec = canvas,
-        )
     }
 
     fun decode(entity: WidgetConfigEntity): DecodedWidgetConfig {
@@ -220,6 +265,7 @@ class WidgetConfigRepository(
         WidgetArchetype.MODULAR_GRID -> GridCanvasSpec(
             columnsPhone = 4,
             columnsDesktop = 6,
+            minRows = 2,
             tiles = listOf(
                 GridTileSpec("mod_clock", WidgetModuleType.CLOCK, 0, 0, 2, 1),
                 GridTileSpec("mod_telemetry", WidgetModuleType.TELEMETRY, 2, 0, 2, 1),
@@ -229,6 +275,7 @@ class WidgetConfigRepository(
         WidgetArchetype.SMART_FOLDER_TILE -> GridCanvasSpec(
             columnsPhone = 2,
             columnsDesktop = 2,
+            minRows = 1,
             tiles = listOf(
                 GridTileSpec("fld_tile", WidgetModuleType.SMART_FOLDER, 0, 0, 2, 1, folderId = defaultFolderId),
             ),
@@ -236,6 +283,7 @@ class WidgetConfigRepository(
         WidgetArchetype.COMMAND_PILL -> GridCanvasSpec(
             columnsPhone = 4,
             columnsDesktop = 4,
+            minRows = 1,
             tiles = listOf(
                 GridTileSpec("cmd_tile", WidgetModuleType.COMMAND_PILL, 0, 0, 4, 1),
             ),

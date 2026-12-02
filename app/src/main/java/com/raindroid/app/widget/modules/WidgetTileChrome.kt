@@ -16,6 +16,7 @@ import androidx.glance.layout.Column
 import androidx.glance.layout.ColumnScope
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
@@ -48,7 +49,8 @@ fun HorizontalAlignChoice.toGlanceHorizontalAlignment(): Alignment.Horizontal = 
 
 /**
  * Unified Rainmeter-style tile container honoring FRAMELESS (0% fill, 0dp border),
- * FROSTED_GLASS, SOLID_CARD, GRADIENT, per-card density, and header/icon visibility.
+ * FROSTED_GLASS, SOLID_CARD, GRADIENT, per-card density, and fillMaxSize() so sibling cards
+ * share pixel-identical heights inside proportional 2D grid bands.
  */
 @Composable
 fun RainGlanceTileContainer(
@@ -56,6 +58,7 @@ fun RainGlanceTileContainer(
     defaultTitle: String,
     @DrawableRes iconRes: Int,
     modifier: GlanceModifier = GlanceModifier,
+    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val pad = appearance.density.paddingDp.dp
@@ -63,9 +66,10 @@ fun RainGlanceTileContainer(
     val isFrameless = appearance.surfaceStyle == SurfaceStyle.FRAMELESS
 
     val surfaceModifier = if (isFrameless) {
-        modifier.padding(pad)
+        modifier.fillMaxSize().padding(pad)
     } else {
         modifier
+            .fillMaxSize()
             .cornerRadius(radius)
             .background(Color(appearance.backgroundArgb))
             .padding(pad)
@@ -74,6 +78,7 @@ fun RainGlanceTileContainer(
     Column(
         modifier = surfaceModifier,
         horizontalAlignment = appearance.horizontalAlignment.toGlanceHorizontalAlignment(),
+        verticalAlignment = verticalAlignment,
     ) {
         if (appearance.showHeader) {
             val headerTitle = appearance.customTitle?.takeIf { it.isNotBlank() } ?: defaultTitle

@@ -2,6 +2,9 @@ package com.raindroid.app.widget
 
 import com.raindroid.app.core.design.CardStyleOverride
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.util.UUID
 
 @Serializable
 enum class WidgetArchetype(val defaultDisplayName: String) {
@@ -12,16 +15,95 @@ enum class WidgetArchetype(val defaultDisplayName: String) {
 }
 
 @Serializable
-enum class WidgetModuleType(val label: String) {
-    CLOCK("Clock"),
-    WEATHER("Weather"),
-    CALENDAR("Calendar"),
-    MEDIA("Media Player"),
-    NOTIFICATIONS("Notifications"),
-    NOTES("Pinned Notes"),
-    SMART_FOLDER("Smart Folder"),
-    TELEMETRY("Device Telemetry"),
-    COMMAND_PILL("Command Bar"),
+enum class ModuleCategory(val displayName: String) {
+    TIME_WEATHER("Time & Weather"),
+    PRODUCTIVITY("Productivity & Planning"),
+    MEDIA_ALERTS("Media & Alerts"),
+    APPS_NAV("Apps & Navigation"),
+    SYSTEM_HUD("System & HUD"),
+}
+
+/**
+ * 15 Rainmeter-grade built-in widget cards browsable in the Visual Card Gallery.
+ */
+@Serializable
+enum class WidgetModuleType(
+    val label: String,
+    val description: String,
+    val category: ModuleCategory,
+    val defaultColSpan: Int = 2,
+    val defaultRowSpan: Int = 1,
+) {
+    CLOCK("Digital Clock", "Crisp HUD time & date with Rainmeter typography", ModuleCategory.TIME_WEATHER, 2, 1),
+    ANALOG_CLOCK("Analog Clock", "Minimalist vector dial rendered as a sharp HUD clock", ModuleCategory.TIME_WEATHER, 2, 2),
+    WEATHER("Weather", "Live Open-Meteo temperature & 3-day forecast strip", ModuleCategory.TIME_WEATHER, 2, 1),
+
+    CALENDAR("Calendar", "Upcoming schedule agenda & tap-to-open calendar", ModuleCategory.PRODUCTIVITY, 2, 1),
+    NOTES("Pinned Notes", "Interactive on-widget checkboxes & pinned notes", ModuleCategory.PRODUCTIVITY, 2, 2),
+    COUNTDOWN("Countdown", "Track days remaining to a target milestone date", ModuleCategory.PRODUCTIVITY, 2, 1),
+    FOCUS_TIMER("Focus Timer", "Interactive Pomodoro timer with Start, Pause & Reset", ModuleCategory.PRODUCTIVITY, 2, 1),
+
+    MEDIA("Media Player", "Live playback controls, album art & floating Media Hub", ModuleCategory.MEDIA_ALERTS, 4, 1),
+    NOTIFICATIONS("Notifications", "Privacy-aware recent notification stream", ModuleCategory.MEDIA_ALERTS, 2, 1),
+
+    SMART_FOLDER("Smart Folder", "Compact tile launching translucent app & widget decks", ModuleCategory.APPS_NAV, 2, 1),
+    QUICK_DOCK("Quick Dock", "One-tap row of favorite apps & custom web links", ModuleCategory.APPS_NAV, 4, 1),
+    COMMAND_PILL("Command Bar", "Instant Spotlight launcher for apps, math & notes", ModuleCategory.APPS_NAV, 4, 1),
+
+    TELEMETRY("System Telemetry", "Battery, RAM & Storage meters (bars, rings, pills)", ModuleCategory.SYSTEM_HUD, 4, 1),
+    BATTERY_DETAIL("Battery Ring", "Focused circular battery gauge with charging status", ModuleCategory.SYSTEM_HUD, 2, 1),
+    CUSTOM_BANNER("Custom Banner", "Bespoke Rainmeter headline, quote, or status motto", ModuleCategory.SYSTEM_HUD, 4, 1),
+}
+
+@Serializable
+data class CountdownTileConfig(
+    val eventTitle: String = "Launch Day",
+    val targetDateIso: String = "2027-01-01",
+)
+
+@Serializable
+data class CustomBannerTileConfig(
+    val headline: String = "Stay Focused",
+    val subtitle: String = "RainDroid HUD",
+)
+
+@Serializable
+data class QuickDockTileConfig(
+    val folderId: String? = null,
+    val maxSlots: Int = 5,
+)
+
+@Serializable
+data class MediaTileConfig(
+    val showBlurredArtworkBackdrop: Boolean = false,
+)
+
+object TileConfigCodec {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    fun decodeCountdown(raw: String?): CountdownTileConfig =
+        raw?.let { runCatching { json.decodeFromString<CountdownTileConfig>(it) }.getOrNull() }
+            ?: CountdownTileConfig()
+
+    fun encodeCountdown(cfg: CountdownTileConfig): String = json.encodeToString(cfg)
+
+    fun decodeBanner(raw: String?): CustomBannerTileConfig =
+        raw?.let { runCatching { json.decodeFromString<CustomBannerTileConfig>(it) }.getOrNull() }
+            ?: CustomBannerTileConfig()
+
+    fun encodeBanner(cfg: CustomBannerTileConfig): String = json.encodeToString(cfg)
+
+    fun decodeQuickDock(raw: String?): QuickDockTileConfig =
+        raw?.let { runCatching { json.decodeFromString<QuickDockTileConfig>(it) }.getOrNull() }
+            ?: QuickDockTileConfig()
+
+    fun encodeQuickDock(cfg: QuickDockTileConfig): String = json.encodeToString(cfg)
+
+    fun decodeMedia(raw: String?): MediaTileConfig =
+        raw?.let { runCatching { json.decodeFromString<MediaTileConfig>(it) }.getOrNull() }
+            ?: MediaTileConfig()
+
+    fun encodeMedia(cfg: MediaTileConfig): String = json.encodeToString(cfg)
 }
 
 @Serializable
@@ -35,23 +117,27 @@ data class GridTileSpec(
     val folderId: String? = null,
     val noteIds: List<String> = emptyList(),
     val styleOverride: CardStyleOverride? = null,
+    val customConfigJson: String? = null,
 )
 
 @Serializable
 data class GridCanvasSpec(
     val columnsPhone: Int = 4,
     val columnsDesktop: Int = 6,
+    val minRows: Int = 3,
     val tiles: List<GridTileSpec> = emptyList(),
 )
 
 /**
- * Pure deterministic grid layout reducer handling drag/drop, cell swap, span resize clamping,
- * collision avoidance, and phone <-> desktop column reflow.
+ * Pure deterministic grid layout reducer handling drag/drop, cell swap, direct-cell insertion,
+ * row expansion/trimming, span resize clamping, collision avoidance, and phone <-> desktop reflow.
  */
 object GridLayoutReducer {
     const val MIN_COLUMNS = 2
     const val MAX_COLUMNS_PHONE = 6
     const val MAX_COLUMNS_DESKTOP = 8
+    const val MIN_ROWS_FLOOR = 1
+    const val MAX_MIN_ROWS = 8
     const val MAX_ROWS = 12
 
     fun effectiveColumns(spec: GridCanvasSpec, isDesktop: Boolean): Int {
@@ -60,6 +146,23 @@ object GridLayoutReducer {
         } else {
             spec.columnsPhone.coerceIn(MIN_COLUMNS, MAX_COLUMNS_PHONE)
         }
+    }
+
+    fun totalVisibleRows(spec: GridCanvasSpec): Int {
+        val occupiedBottom = spec.tiles.maxOfOrNull { it.row + it.rowSpan } ?: 0
+        return maxOf(spec.minRows.coerceIn(MIN_ROWS_FLOOR, MAX_MIN_ROWS), occupiedBottom).coerceIn(1, MAX_ROWS)
+    }
+
+    fun growRows(spec: GridCanvasSpec, delta: Int = 1): GridCanvasSpec {
+        val current = totalVisibleRows(spec)
+        val next = (current + delta).coerceIn(MIN_ROWS_FLOOR, MAX_MIN_ROWS)
+        return spec.copy(minRows = next)
+    }
+
+    fun trimEmptyBottomRows(spec: GridCanvasSpec): GridCanvasSpec {
+        val occupiedBottom = (spec.tiles.maxOfOrNull { it.row + it.rowSpan } ?: 1).coerceAtLeast(1)
+        val next = (totalVisibleRows(spec) - 1).coerceAtLeast(occupiedBottom).coerceIn(MIN_ROWS_FLOOR, MAX_MIN_ROWS)
+        return spec.copy(minRows = next)
     }
 
     fun overlaps(a: GridTileSpec, b: GridTileSpec): Boolean {
@@ -94,7 +197,47 @@ object GridLayoutReducer {
             candidate = clampTile(tile, cols),
             columns = cols,
         )
-        return spec.copy(tiles = spec.tiles + placed)
+        val nextRows = maxOf(spec.minRows, placed.row + placed.rowSpan).coerceIn(MIN_ROWS_FLOOR, MAX_MIN_ROWS)
+        return spec.copy(minRows = nextRows, tiles = spec.tiles + placed)
+    }
+
+    /**
+     * Places a newly added card directly at the tapped empty cell (targetCol, targetRow),
+     * resolving collisions cleanly and expanding minRows if needed.
+     */
+    fun addTileAt(
+        spec: GridCanvasSpec,
+        tile: GridTileSpec,
+        targetCol: Int,
+        targetRow: Int,
+        isDesktop: Boolean = false,
+    ): GridCanvasSpec {
+        val cols = effectiveColumns(spec, isDesktop)
+        val desired = clampTile(tile.copy(col = targetCol, row = targetRow), cols)
+        val placed = if (spec.tiles.none { overlaps(it, desired) }) {
+            desired
+        } else {
+            val singleCol = clampTile(tile.copy(col = targetCol, row = targetRow, colSpan = 1, rowSpan = 1), cols)
+            if (spec.tiles.none { overlaps(it, singleCol) }) singleCol
+            else findFirstFreePlacement(spec.tiles, desired, cols)
+        }
+        val nextRows = maxOf(spec.minRows, placed.row + placed.rowSpan).coerceIn(MIN_ROWS_FLOOR, MAX_MIN_ROWS)
+        return spec.copy(
+            minRows = nextRows,
+            tiles = (spec.tiles + placed).sortedWith(compareBy({ it.row }, { it.col }, { it.id })),
+        )
+    }
+
+    fun duplicateTile(
+        spec: GridCanvasSpec,
+        tileId: String,
+        isDesktop: Boolean = false,
+    ): Pair<GridCanvasSpec, String?> {
+        val source = spec.tiles.firstOrNull { it.id == tileId } ?: return spec to null
+        val newId = "tile_${UUID.randomUUID().toString().take(6)}"
+        val copy = source.copy(id = newId, row = source.row + source.rowSpan)
+        val updated = addTile(spec, copy, isDesktop)
+        return updated to newId
     }
 
     fun removeTile(spec: GridCanvasSpec, tileId: String): GridCanvasSpec {
@@ -113,7 +256,10 @@ object GridLayoutReducer {
         val moved = clampTile(current.copy(col = targetCol, row = targetRow), cols)
         val others = spec.tiles.filterNot { it.id == tileId }
         val resolvedOthers = resolveCollisions(moved, others, cols)
-        return spec.copy(tiles = (resolvedOthers + moved).sortedWith(compareBy({ it.row }, { it.col }, { it.id })))
+        val all = (resolvedOthers + moved).sortedWith(compareBy({ it.row }, { it.col }, { it.id }))
+        val nextRows = maxOf(spec.minRows, all.maxOfOrNull { it.row + it.rowSpan } ?: spec.minRows)
+            .coerceIn(MIN_ROWS_FLOOR, MAX_MIN_ROWS)
+        return spec.copy(minRows = nextRows, tiles = all)
     }
 
     fun swapTiles(
@@ -154,17 +300,25 @@ object GridLayoutReducer {
         tileId: String,
         newColSpan: Int,
         newRowSpan: Int,
+        newCol: Int? = null,
         isDesktop: Boolean = false,
     ): GridCanvasSpec {
         val cols = effectiveColumns(spec, isDesktop)
         val current = spec.tiles.firstOrNull { it.id == tileId } ?: return spec
         val resized = clampTile(
-            current.copy(colSpan = newColSpan, rowSpan = newRowSpan),
+            current.copy(
+                col = newCol ?: current.col,
+                colSpan = newColSpan,
+                rowSpan = newRowSpan,
+            ),
             cols,
         )
         val others = spec.tiles.filterNot { it.id == tileId }
         val resolvedOthers = resolveCollisions(resized, others, cols)
-        return spec.copy(tiles = (resolvedOthers + resized).sortedWith(compareBy({ it.row }, { it.col }, { it.id })))
+        val all = (resolvedOthers + resized).sortedWith(compareBy({ it.row }, { it.col }, { it.id }))
+        val nextRows = maxOf(spec.minRows, all.maxOfOrNull { it.row + it.rowSpan } ?: spec.minRows)
+            .coerceIn(MIN_ROWS_FLOOR, MAX_MIN_ROWS)
+        return spec.copy(minRows = nextRows, tiles = all)
     }
 
     fun updateTileStyle(
@@ -179,9 +333,27 @@ object GridLayoutReducer {
         )
     }
 
-    /**
-     * Reflows all tiles cleanly to fit [targetColumns] without any overlaps.
-     */
+    fun updateTileCustomConfig(
+        spec: GridCanvasSpec,
+        tileId: String,
+        customConfigJson: String?,
+        folderId: String? = null,
+        updateFolderId: Boolean = false,
+    ): GridCanvasSpec {
+        return spec.copy(
+            tiles = spec.tiles.map { tile ->
+                if (tile.id == tileId) {
+                    tile.copy(
+                        customConfigJson = customConfigJson,
+                        folderId = if (updateFolderId) folderId else tile.folderId,
+                    )
+                } else {
+                    tile
+                }
+            },
+        )
+    }
+
     fun reflowToColumns(spec: GridCanvasSpec, targetColumns: Int): GridCanvasSpec {
         val cols = targetColumns.coerceIn(MIN_COLUMNS, MAX_COLUMNS_DESKTOP)
         val sorted = spec.tiles.sortedWith(compareBy({ it.row }, { it.col }, { it.id }))

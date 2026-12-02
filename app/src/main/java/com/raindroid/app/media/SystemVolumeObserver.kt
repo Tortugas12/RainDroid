@@ -15,12 +15,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Observes real-time STREAM_MUSIC volume changes and external media/screen broadcasts.
+ * Observes real-time STREAM_MUSIC volume changes, screen state, and external media broadcasts
+ * (com.android.music.*, com.spotify.music.*) so playback state updates immediately.
  */
 class SystemVolumeObserver(
     private val context: Context,
     private val onScreenStateChanged: (isScreenOn: Boolean) -> Unit = {},
     private val onVolumeChanged: (MediaVolumeState) -> Unit = {},
+    private val onExternalMediaBroadcast: (action: String) -> Unit = {},
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -37,12 +39,17 @@ class SystemVolumeObserver(
 
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
-            when (intent?.action) {
+            when (val action = intent?.action) {
                 "android.media.VOLUME_CHANGED_ACTION",
                 AudioManager.ACTION_AUDIO_BECOMING_NOISY,
                 -> refreshVolume()
                 Intent.ACTION_SCREEN_ON -> onScreenStateChanged(true)
                 Intent.ACTION_SCREEN_OFF -> onScreenStateChanged(false)
+                "com.android.music.metachanged",
+                "com.android.music.playstatechanged",
+                "com.spotify.music.metadatachanged",
+                "com.spotify.music.playbackstatechanged",
+                -> onExternalMediaBroadcast(action)
             }
         }
     }
@@ -62,12 +69,16 @@ class SystemVolumeObserver(
                 addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_SCREEN_OFF)
+                addAction("com.android.music.metachanged")
+                addAction("com.android.music.playstatechanged")
+                addAction("com.spotify.music.metadatachanged")
+                addAction("com.spotify.music.playbackstatechanged")
             }
             ContextCompat.registerReceiver(
                 context,
                 systemReceiver,
                 filter,
-                ContextCompat.RECEIVER_NOT_EXPORTED,
+                ContextCompat.RECEIVER_EXPORTED,
             )
         }
     }

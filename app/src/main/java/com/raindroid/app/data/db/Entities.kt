@@ -127,3 +127,15 @@ data class StylePresetEntity(
     val sampleCanvasSpecJson: String = "{}",
     val createdAtEpochMs: Long,
 )
+
+@Entity(tableName = "saved_widget_designs")
+data class SavedWidgetDesignEntity(
+    @PrimaryKey val designId: String,
+    val name: String,
+    val category: String = "Custom",
+    val archetype: String = WidgetArchetype.FULL_DECK.name,
+    val canvasSpecJson: String,
+    val themeTokensJson: String,
+    val containerSurfaceStyle: String = SurfaceStyle.FROSTED_GLASS.name,
+    val updatedAtEpochMs: Long,
+)

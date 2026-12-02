@@ -4,62 +4,62 @@ import kotlinx.serialization.Serializable
 import kotlin.math.pow
 
 @Serializable
-enum class SurfaceStyle {
-    FRAMELESS,
-    FROSTED_GLASS,
-    SOLID_CARD,
-    GRADIENT,
-    IMAGE_BACKDROP,
+enum class SurfaceStyle(val displayName: String) {
+    FRAMELESS("Frameless"),
+    FROSTED_GLASS("Frosted Glass"),
+    SOLID_CARD("Solid Card"),
+    GRADIENT("Gradient"),
+    IMAGE_BACKDROP("Image Backdrop"),
 }
 
 @Serializable
-enum class MeterStyle {
-    LINEAR_BAR,
-    CIRCULAR_GAUGE,
-    SEGMENTED_PILL,
-    TEXT_ONLY,
+enum class MeterStyle(val displayName: String) {
+    LINEAR_BAR("Linear Bar"),
+    CIRCULAR_GAUGE("Circular Gauge"),
+    SEGMENTED_PILL("Segmented Pill"),
+    TEXT_ONLY("Text Only"),
 }
 
 @Serializable
-enum class FontFamilyChoice {
-    SANS,
-    MONO,
-    SERIF,
-    CONDENSED,
+enum class FontFamilyChoice(val displayName: String) {
+    SANS("Sans Serif"),
+    MONO("Monospace"),
+    SERIF("Editorial Serif"),
+    CONDENSED("Condensed"),
 }
 
 @Serializable
-enum class TextScaleChoice(val multiplier: Float) {
-    COMPACT(0.85f),
-    NORMAL(1.0f),
-    LARGE(1.18f),
-    DISPLAY(1.4f),
+enum class TextScaleChoice(val displayName: String, val multiplier: Float) {
+    COMPACT("Compact", 0.85f),
+    NORMAL("Normal", 1.0f),
+    LARGE("Large", 1.18f),
+    DISPLAY("Display", 1.4f),
 }
 
 @Serializable
-enum class HorizontalAlignChoice {
-    START,
-    CENTER,
-    END,
+enum class HorizontalAlignChoice(val displayName: String) {
+    START("Left"),
+    CENTER("Center"),
+    END("Right"),
 }
 
 @Serializable
-enum class DensityChoice(val paddingDp: Int, val itemSpacingDp: Int) {
-    COMPACT(6, 4),
-    STANDARD(10, 8),
-    COMFORTABLE(14, 12),
+enum class DensityChoice(val displayName: String, val paddingDp: Int, val itemSpacingDp: Int) {
+    COMPACT("Compact", 6, 4),
+    STANDARD("Standard", 10, 8),
+    COMFORTABLE("Comfortable", 14, 12),
 }
 
 @Serializable
-enum class ThemePresetId {
-    FOLLOW_SYSTEM,
-    OBSIDIAN_HUD,
-    FROSTED_GLASS,
-    EDITORIAL_MINIMAL,
-    CYBER_TELEMETRY,
-    STUDIO_PAPER,
-    ALBUM_ADAPTIVE,
-    CUSTOM,
+enum class ThemePresetId(val displayName: String) {
+    FOLLOW_SYSTEM("Follow System"),
+    OBSIDIAN_HUD("Obsidian HUD"),
+    FROSTED_GLASS("Frosted Glass"),
+    EDITORIAL_MINIMAL("Editorial Minimal"),
+    CYBER_TELEMETRY("Cyber Telemetry"),
+    STUDIO_PAPER("Studio Paper"),
+    ALBUM_ADAPTIVE("Album Adaptive"),
+    CUSTOM("Custom"),
 }
 
 @Serializable
@@ -157,10 +157,6 @@ data class ResolvedCardAppearance(
 )
 
 object ColorMath {
-    /**
-     * Parses #RRGGBB or #AARRGGBB hex strings into 32-bit ARGB integers.
-     * Falls back safely without depending on android.graphics.Color so JVM unit tests run deterministically.
-     */
     fun parseHex(hex: String, fallbackArgb: Int = 0xFF0D1117.toInt()): Int {
         val cleaned = hex.trim().removePrefix("#")
         return when (cleaned.length) {
@@ -198,10 +194,6 @@ object ColorMath {
         return (lighter + 0.05) / (darker + 0.05)
     }
 
-    /**
-     * Guarantees WCAG AA readability (>= 4.5:1) by returning the preferred color if it meets contrast,
-     * otherwise choosing the higher-contrast pure light or pure dark ink.
-     */
     fun ensureReadableText(preferredTextArgb: Int, surfaceArgb: Int, minContrast: Double = 4.5): Int {
         if (contrastRatio(preferredTextArgb, surfaceArgb) >= minContrast) {
             return preferredTextArgb

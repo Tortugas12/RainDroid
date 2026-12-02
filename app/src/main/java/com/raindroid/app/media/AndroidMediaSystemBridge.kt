@@ -143,8 +143,12 @@ class AndroidMediaSystemBridge(
         }
     }
 
-    override suspend fun wakeAndPlaySource(source: AudioSource): Boolean = wakeMutex.withLock {
-        val pkg = source.packageName
+    override suspend fun wakeAndPlaySource(source: AudioSource): Boolean {
+        return wakeAndPlayPackage(source.packageName)
+    }
+
+    override suspend fun wakeAndPlayPackage(packageName: String): Boolean = wakeMutex.withLock {
+        val pkg = packageName
         if (pkg.isBlank()) {
             dispatchGlobalMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
             return@withLock true
@@ -158,10 +162,8 @@ class AndroidMediaSystemBridge(
             return@withLock true
         }
 
-        val adapter = adapterRegistry.resolveForPackage(pkg)
-
         // Stage 1: MediaBrowserService wake
-        if (adapter.supportsMediaBrowserWake && tryMediaBrowserWake(pkg)) {
+        if (tryMediaBrowserWake(pkg)) {
             sessionRegistry.recordWakeStep("Stage 1 MediaBrowser wake succeeded ($pkg)")
             delay(250)
             sessionRegistry.getController(pkg)?.transportControls?.play()

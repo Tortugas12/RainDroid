@@ -19,6 +19,7 @@ import com.raindroid.app.data.repo.WeatherSnapshot
 import com.raindroid.app.media.AudioSource
 import com.raindroid.app.media.MediaTrackState
 import com.raindroid.app.media.SleepTimerState
+import com.raindroid.app.widget.modules.FocusTimerSnapshot
 import com.raindroid.app.widget.modules.GlanceFolderDisplay
 import com.raindroid.app.widget.modules.GlanceFolderItemDisplay
 import com.raindroid.app.widget.modules.GlanceNoteDisplay
@@ -84,6 +85,7 @@ class RainDroidGlanceWidgetTest {
         surfaceStyle: SurfaceStyle,
         canvasSpec: GridCanvasSpec,
         meterStyle: MeterStyle = MeterStyle.LINEAR_BAR,
+        syncRevision: Long = 1L,
     ): WidgetRenderSnapshot {
         val pack = when (surfaceStyle) {
             SurfaceStyle.FRAMELESS -> BuiltInSkinPacks.obsidianHud
@@ -118,18 +120,20 @@ class RainDroidGlanceWidgetTest {
                 hasActiveSession = true,
             ),
             sleepTimer = SleepTimerState(),
+            focusTimer = FocusTimerSnapshot(isRunning = false, remainingSeconds = 25 * 60),
             notifications = emptyList(),
             notificationListenerConnected = true,
             notes = listOf(sampleNote),
             folders = mapOf(sampleFolder.folderId to sampleFolder),
             telemetry = sampleTelemetry,
             bitmaps = WidgetHoistedBitmaps(),
+            syncRevision = syncRevision,
         )
     }
 
     @Test
     fun rendersFramelessObsidianHudWithCircularGaugeFallbackAndMedia() = runGlanceAppWidgetUnitTest {
-        setAppWidgetSize(DpSize(340.dp, 260.dp))
+        setAppWidgetSize(DpSize(360.dp, 300.dp))
         val snapshot = buildSnapshot(
             archetype = WidgetArchetype.FULL_DECK,
             surfaceStyle = SurfaceStyle.FRAMELESS,
@@ -184,6 +188,52 @@ class RainDroidGlanceWidgetTest {
     }
 
     @Test
+    fun rendersAllSixNewBuiltInCardsInProportionalGrid() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(380.dp, 420.dp))
+        val canvas = GridCanvasSpec(
+            columnsPhone = 4,
+            tiles = listOf(
+                GridTileSpec("c_analog", WidgetModuleType.ANALOG_CLOCK, 0, 0, 2, 1),
+                GridTileSpec(
+                    id = "c_countdown",
+                    moduleType = WidgetModuleType.COUNTDOWN,
+                    col = 2,
+                    row = 0,
+                    colSpan = 2,
+                    rowSpan = 1,
+                    customConfigJson = TileConfigCodec.encodeCountdown(CountdownTileConfig("Alpha Launch", "2027-06-01")),
+                ),
+                GridTileSpec("c_focus", WidgetModuleType.FOCUS_TIMER, 0, 1, 2, 1),
+                GridTileSpec("c_bat", WidgetModuleType.BATTERY_DETAIL, 2, 1, 2, 1),
+                GridTileSpec("c_dock", WidgetModuleType.QUICK_DOCK, 0, 2, 2, 1, folderId = "fld_deck"),
+                GridTileSpec(
+                    id = "c_banner",
+                    moduleType = WidgetModuleType.CUSTOM_BANNER,
+                    col = 2,
+                    row = 2,
+                    colSpan = 2,
+                    rowSpan = 1,
+                    customConfigJson = TileConfigCodec.encodeBanner(CustomBannerTileConfig("Deep Focus", "HUD Active")),
+                ),
+            ),
+        )
+        val snapshot = buildSnapshot(
+            archetype = WidgetArchetype.FULL_DECK,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = canvas,
+            syncRevision = 42L,
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = snapshot, expandedFolderId = null)
+        }
+        onNode(hasText("Alpha Launch")).assertExists()
+        onNode(hasText("25:00")).assertExists()
+        onNode(hasText("82%")).assertExists()
+        onNode(hasText("Deep Focus")).assertExists()
+        onNode(hasText("Spotify")).assertExists()
+    }
+
+    @Test
     fun rendersSmartFolderTile() = runGlanceAppWidgetUnitTest {
         setAppWidgetSize(DpSize(240.dp, 110.dp))
         val folderSnap = buildSnapshot(
@@ -230,7 +280,7 @@ class RainDroidGlanceWidgetTest {
     }
 
     @Test
-    fun allActionCallbacksHavePublicZeroArgConstructors() {
+    fun allFifteenActionCallbacksHavePublicZeroArgConstructors() {
         val callbacks: List<Class<out ActionCallback>> = listOf(
             LaunchAppActionCallback::class.java,
             OpenShortcutActionCallback::class.java,
@@ -238,6 +288,10 @@ class RainDroidGlanceWidgetTest {
             ToggleInlineFolderActionCallback::class.java,
             OpenSmartFolderPopupActionCallback::class.java,
             MediaTransportActionCallback::class.java,
+            OpenActiveMediaAppActionCallback::class.java,
+            OpenMediaHubActionCallback::class.java,
+            VolumeStepActionCallback::class.java,
+            FocusTimerActionCallback::class.java,
             CycleSleepTimerActionCallback::class.java,
             SwitchMediaSourceActionCallback::class.java,
             OpenWidgetCanvasActionCallback::class.java,
@@ -245,6 +299,7 @@ class RainDroidGlanceWidgetTest {
             OpenClockAppActionCallback::class.java,
             OpenCalendarAppActionCallback::class.java,
         )
+        assertEquals(16, callbacks.size)
         callbacks.forEach { clazz ->
             val instance = clazz.getDeclaredConstructor().newInstance()
             assertNotNull("Zero-arg constructor failed for ${clazz.simpleName}", instance)

@@ -2,6 +2,7 @@ package com.raindroid.app
 
 import android.app.Application
 import android.content.res.Configuration
+import com.raindroid.app.data.prefs.MediaPersistenceCodec
 import com.raindroid.app.di.AppContainer
 import com.raindroid.app.widget.WidgetPeriodicSyncWorker
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +25,16 @@ class RainDroidApplication : Application() {
             container.appLauncherRepository.ensureStarterFoldersSeeded()
             container.notesRepository.ensureStarterNoteSeeded()
             val prefs = container.preferencesRepository.snapshot()
+
+            // Restore persisted last-played media track & cached cover art on app startup
+            val globalLast = MediaPersistenceCodec.decodeTrack(prefs.lastMediaTrackJson)
+            val perSourceLast = MediaPersistenceCodec.decodePerSourceMap(prefs.lastTrackBySourceJson)
+            if (globalLast != null) {
+                container.activeMediaSessionRegistry.seedLastKnownTrack(globalLast)
+            }
+            container.mediaPlaybackController.seedPersistedTracks(globalLast, perSourceLast)
+            container.liveMediaArtworkCache.restoreFromDisk(globalLast?.sourcePackage)
+
             container.activeMediaSessionRegistry.setUserSkipOverrideSeconds(prefs.mediaSkipIntervalSeconds)
             WidgetPeriodicSyncWorker.schedule(this@RainDroidApplication, prefs.periodicSyncIntervalMinutes)
         }

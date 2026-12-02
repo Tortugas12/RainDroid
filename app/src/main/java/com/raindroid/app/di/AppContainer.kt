@@ -15,16 +15,22 @@ import com.raindroid.app.media.AndroidSleepAlarmScheduler
 import com.raindroid.app.media.LiveMediaArtworkCache
 import com.raindroid.app.media.MediaPlaybackController
 import com.raindroid.app.media.MediaSourceAdapterRegistry
+import com.raindroid.app.media.RainNotificationListenerService
 import com.raindroid.app.media.SleepTimerManager
 import com.raindroid.app.media.SystemVolumeObserver
 import com.raindroid.app.widget.WidgetConfigRepository
 import com.raindroid.app.widget.WidgetSyncCoordinator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Manual dependency injection container shared across Activities, Glance widgets, and Services.
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val database: RainDroidDatabase = RainDroidDatabase.create(appContext)
     val preferencesRepository: AppPreferencesRepository = AppPreferencesRepository(appContext)
@@ -32,6 +38,7 @@ class AppContainer(context: Context) {
     val widgetConfigRepository: WidgetConfigRepository = WidgetConfigRepository(
         widgetConfigDao = database.widgetConfigDao(),
         stylePresetDao = database.stylePresetDao(),
+        savedWidgetDesignDao = database.savedWidgetDesignDao(),
     )
     val widgetSyncCoordinator: WidgetSyncCoordinator = WidgetSyncCoordinator(appContext)
 
@@ -46,7 +53,7 @@ class AppContainer(context: Context) {
     val deviceTelemetryRepository: DeviceTelemetryRepository = DeviceTelemetryRepository(appContext)
 
     val mediaSourceAdapterRegistry: MediaSourceAdapterRegistry = MediaSourceAdapterRegistry()
-    val liveMediaArtworkCache: LiveMediaArtworkCache = LiveMediaArtworkCache()
+    val liveMediaArtworkCache: LiveMediaArtworkCache = LiveMediaArtworkCache(context = appContext)
     val activeMediaSessionRegistry: ActiveMediaSessionRegistry = ActiveMediaSessionRegistry(
         context = appContext,
         adapterRegistry = mediaSourceAdapterRegistry,
@@ -60,6 +67,9 @@ class AppContainer(context: Context) {
     val mediaPlaybackController: MediaPlaybackController = MediaPlaybackController(
         bridge = mediaSystemBridge,
         adapterRegistry = mediaSourceAdapterRegistry,
+        onPostCommandSync = { delayMs ->
+            RainNotificationListenerService.schedulePostCommandSync(delayMs)
+        },
     )
     val systemVolumeObserver: SystemVolumeObserver = SystemVolumeObserver(appContext)
     val sleepTimerManager: SleepTimerManager = SleepTimerManager(
@@ -67,9 +77,14 @@ class AppContainer(context: Context) {
     )
 
     init {
+        mediaPlaybackController.setOnPersistTrackListener { globalTrack, bySource ->
+            persistScope.launch {
+                preferencesRepository.persistLastPlayedMedia(globalTrack, bySource)
+            }
+        }
         activeMediaSessionRegistry.setOnStateChangedListener { trackState ->
             mediaPlaybackController.onExternalTrackState(trackState)
-            widgetSyncCoordinator.requestRefresh("media_state_changed")
+            widgetSyncCoordinator.requestRefresh("media_state_changed", debounceMs = 80L)
         }
         notificationSummaryRepository.setOnUpdatedCallback {
             widgetSyncCoordinator.requestRefresh("notifications_changed")

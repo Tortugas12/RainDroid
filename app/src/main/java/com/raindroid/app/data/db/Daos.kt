@@ -119,3 +119,24 @@ interface StylePresetDao {
     @Query("DELETE FROM style_presets")
     suspend fun deleteAll()
 }
+
+@Dao
+interface SavedWidgetDesignDao {
+    @Query("SELECT * FROM saved_widget_designs ORDER BY updatedAtEpochMs DESC")
+    fun observeAll(): Flow<List<SavedWidgetDesignEntity>>
+
+    @Query("SELECT * FROM saved_widget_designs ORDER BY updatedAtEpochMs DESC")
+    suspend fun getAll(): List<SavedWidgetDesignEntity>
+
+    @Query("SELECT * FROM saved_widget_designs WHERE designId = :designId LIMIT 1")
+    suspend fun getById(designId: String): SavedWidgetDesignEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(design: SavedWidgetDesignEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(designs: List<SavedWidgetDesignEntity>)
+
+    @Query("DELETE FROM saved_widget_designs WHERE designId = :designId")
+    suspend fun deleteById(designId: String)
+}

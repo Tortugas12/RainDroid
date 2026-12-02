@@ -1,11 +1,14 @@
 package com.raindroid.app.media
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.core.graphics.get
 import androidx.core.graphics.scale
 import com.raindroid.app.core.design.ColorMath
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.max
 
 data class ExtractedArtworkColors(
@@ -14,10 +17,11 @@ data class ExtractedArtworkColors(
 )
 
 /**
- * Memory-capped album artwork cache (<= 192px) with pure dominant/accent color extraction
- * for ThemePresetId.ALBUM_ADAPTIVE.
+ * Memory-capped album artwork cache (<= 192px) with disk persistence under filesDir/media_artwork_cache/
+ * so the last-played cover art survives idle sessions and app restarts.
  */
 class LiveMediaArtworkCache(
+    private val context: Context? = null,
     private val maxDimensionPx: Int = 192,
 ) {
     @Volatile
@@ -29,7 +33,14 @@ class LiveMediaArtworkCache(
     @Volatile
     private var cachedColors: ExtractedArtworkColors? = null
 
-    fun putArtwork(key: String, source: Bitmap?): ExtractedArtworkColors? {
+    private val perSourceBitmaps = LinkedHashMap<String, Bitmap>()
+
+    fun putArtwork(
+        key: String,
+        source: Bitmap?,
+        sourcePackage: String = "",
+        persistToDisk: Boolean = true,
+    ): ExtractedArtworkColors? {
         if (source == null || source.isRecycled) return null
         if (key == cachedKey && cachedBitmap != null && cachedBitmap?.isRecycled == false) {
             return cachedColors
@@ -39,7 +50,52 @@ class LiveMediaArtworkCache(
         cachedKey = key
         cachedBitmap = downsampled
         cachedColors = colors
+        if (sourcePackage.isNotBlank()) {
+            perSourceBitmaps[sourcePackage] = downsampled
+        }
+        if (persistToDisk) {
+            saveBitmapToDisk(downsampled, LAST_ART_FILENAME)
+            if (sourcePackage.isNotBlank()) {
+                saveBitmapToDisk(downsampled, sourceArtFileName(sourcePackage))
+            }
+        }
         return colors
+    }
+
+    fun restoreFromDisk(preferredSourcePackage: String? = null): Bitmap? {
+        val dir = cacheDir() ?: return null
+        val targetFile = if (!preferredSourcePackage.isNullOrBlank()) {
+            val perSource = File(dir, sourceArtFileName(preferredSourcePackage))
+            if (perSource.exists()) perSource else File(dir, LAST_ART_FILENAME)
+        } else {
+            File(dir, LAST_ART_FILENAME)
+        }
+        if (!targetFile.exists()) return null
+        val decoded = runCatching {
+            val opts = BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeFile(targetFile.absolutePath, opts)
+        }.getOrNull() ?: return null
+
+        cachedBitmap = decoded
+        cachedColors = extractColors(decoded)
+        cachedKey = "disk_${targetFile.lastModified()}"
+        if (!preferredSourcePackage.isNullOrBlank()) {
+            perSourceBitmaps[preferredSourcePackage] = decoded
+        }
+        return decoded
+    }
+
+    fun switchCachedArtworkForSource(sourcePackage: String): Bitmap? {
+        if (sourcePackage.isBlank()) return currentBitmap()
+        perSourceBitmaps[sourcePackage]?.takeUnless { it.isRecycled }?.let { bmp ->
+            cachedBitmap = bmp
+            cachedColors = extractColors(bmp)
+            cachedKey = "src_$sourcePackage"
+            return bmp
+        }
+        return restoreFromDisk(sourcePackage)
     }
 
     fun currentBitmap(): Bitmap? = cachedBitmap?.takeUnless { it.isRecycled }
@@ -50,6 +106,27 @@ class LiveMediaArtworkCache(
         cachedKey = null
         cachedBitmap = null
         cachedColors = null
+        perSourceBitmaps.clear()
+    }
+
+    private fun cacheDir(): File? {
+        val ctx = context ?: return null
+        return File(ctx.filesDir, CACHE_DIR_NAME).apply { if (!exists()) mkdirs() }
+    }
+
+    private fun saveBitmapToDisk(bitmap: Bitmap, fileName: String) {
+        val dir = cacheDir() ?: return
+        runCatching {
+            val file = File(dir, fileName)
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)
+            }
+        }
+    }
+
+    private fun sourceArtFileName(pkg: String): String {
+        val safe = pkg.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        return "art_$safe.png"
     }
 
     private fun downsampleToSquareCap(bitmap: Bitmap, capPx: Int): Bitmap {
@@ -75,6 +152,9 @@ class LiveMediaArtworkCache(
     }
 
     companion object {
+        private const val CACHE_DIR_NAME = "media_artwork_cache"
+        private const val LAST_ART_FILENAME = "last_art.png"
+
         fun extractColors(bitmap: Bitmap): ExtractedArtworkColors {
             val w = bitmap.width.coerceAtLeast(1)
             val h = bitmap.height.coerceAtLeast(1)
@@ -118,7 +198,6 @@ class LiveMediaArtworkCache(
             val avgR = if (count > 0) (sumR / count).toInt() else 14
             val avgG = if (count > 0) (sumG / count).toInt() else 19
             val avgB = if (count > 0) (sumB / count).toInt() else 27
-            // Darken dominant tone slightly for legible HUD glass surface
             val domR = (avgR * 0.45f).toInt().coerceIn(8, 190)
             val domG = (avgG * 0.45f).toInt().coerceIn(8, 190)
             val domB = (avgB * 0.45f).toInt().coerceIn(8, 190)

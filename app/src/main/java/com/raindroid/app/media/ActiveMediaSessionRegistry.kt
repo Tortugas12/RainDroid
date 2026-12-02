@@ -29,10 +29,11 @@ data class CachedNotificationMediaEntry(
 )
 
 /**
- * Dual-path active media session tracker:
+ * Dual-path active media session tracker with persistent last-played state retention:
  * 1) Primary: MediaSessionManager active MediaController list on mainHandler.
  * 2) Fallback: StatusBarNotification EXTRA_MEDIA_SESSION token + notification actions/metadata.
- * Also inspects MediaControllerCompat capabilities for Shuffle and Like/Rating.
+ * 3) Idle retention: Never wipes track metadata to blank when 0 sessions are active; retains
+ *    lastKnownTrack with isPlaying = false, hasActiveSession = false so Play resumes cleanly.
  */
 class ActiveMediaSessionRegistry(
     private val context: Context,
@@ -56,6 +57,9 @@ class ActiveMediaSessionRegistry(
     @Volatile
     private var userSkipOverrideSeconds: Int = 0
 
+    @Volatile
+    private var lastKnownTrack: MediaTrackState = MediaTrackState()
+
     private val _trackState = MutableStateFlow(MediaTrackState())
     val trackState: StateFlow<MediaTrackState> = _trackState.asStateFlow()
 
@@ -66,6 +70,18 @@ class ActiveMediaSessionRegistry(
 
     fun setOnStateChangedListener(listener: (MediaTrackState) -> Unit) {
         onStateChangedListener = listener
+    }
+
+    /**
+     * Seeds the persisted last-played track on app startup so idle widgets never appear blank.
+     */
+    fun seedLastKnownTrack(track: MediaTrackState) {
+        if (track.title.isBlank() && track.sourcePackage.isBlank()) return
+        val idleRestored = track.copy(isPlaying = false, hasActiveSession = false)
+        lastKnownTrack = idleRestored
+        if (!_trackState.value.hasActiveSession) {
+            _trackState.value = idleRestored
+        }
     }
 
     fun setListenerConnected(connected: Boolean) {
@@ -86,6 +102,24 @@ class ActiveMediaSessionRegistry(
     fun setPreferredPackage(packageName: String?) {
         preferredSourcePackage = packageName
         recomputeActiveState()
+    }
+
+    /**
+     * Returns live status of every active media package (packageName -> isPlaying) for green/amber
+     * source dots in MediaHubPopupActivity.
+     */
+    fun getActiveSessionStates(): Map<String, Boolean> {
+        val states = LinkedHashMap<String, Boolean>()
+        activeControllers.forEach { (pkg, ctrl) ->
+            states[pkg] = ctrl.playbackState?.state == PlaybackState.STATE_PLAYING
+        }
+        notificationMediaCache.forEach { (pkg, entry) ->
+            if (!states.containsKey(pkg)) {
+                val labels = entry.actions.mapNotNull { it.title?.toString() }
+                states[pkg] = labels.any { it.contains("pause", ignoreCase = true) }
+            }
+        }
+        return states
     }
 
     fun updateActiveControllers(controllers: List<MediaController>?) {
@@ -143,7 +177,6 @@ class ActiveMediaSessionRegistry(
                     largeIcon = largeIcon,
                 )
 
-                // Fallback path: if MediaSessionManager hasn't surfaced this controller yet, build one from the token.
                 if (token != null && !activeControllers.containsKey(sbn.packageName)) {
                     runCatching {
                         val fallbackController = MediaController(context, token)
@@ -241,9 +274,9 @@ class ActiveMediaSessionRegistry(
             val artBitmap = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
                 ?: notifEntry?.largeIcon
-            val artKey = if (artBitmap != null) "$pkg|$title|$artist" else null
-            if (artKey != null) {
-                artworkCache.putArtwork(artKey, artBitmap)
+            val artKey = if (artBitmap != null) "$pkg|$title|$artist" else lastKnownTrack.artworkKey
+            if (artBitmap != null && artKey != null) {
+                artworkCache.putArtwork(artKey, artBitmap, sourcePackage = pkg, persistToDisk = true)
             }
 
             val compat = getMediaControllerCompat(controller)
@@ -281,6 +314,9 @@ class ActiveMediaSessionRegistry(
                 updatedAtEpochMs = System.currentTimeMillis(),
             )
             val normalized = adapter.normalizeTrack(raw, userSkipOverrideSeconds)
+            if (normalized.title.isNotBlank() || normalized.sourcePackage.isNotBlank()) {
+                lastKnownTrack = normalized
+            }
             _trackState.value = normalized
             _diagnosticState.value = SessionDiagnosticSnapshot(
                 listenerConnected = listenerConnected,
@@ -310,6 +346,13 @@ class ActiveMediaSessionRegistry(
         if (notifFallback != null) {
             val adapter = adapterRegistry.resolveForPackage(notifFallback.packageName)
             val labels = notifFallback.actions.mapNotNull { it.title?.toString() }
+            val artKey = if (notifFallback.largeIcon != null) {
+                "${notifFallback.packageName}|${notifFallback.title}|${notifFallback.subtitle}".also { key ->
+                    artworkCache.putArtwork(key, notifFallback.largeIcon, sourcePackage = notifFallback.packageName)
+                }
+            } else {
+                lastKnownTrack.artworkKey
+            }
             val raw = MediaTrackState(
                 source = adapter.source,
                 sourcePackage = notifFallback.packageName,
@@ -319,9 +362,13 @@ class ActiveMediaSessionRegistry(
                 supportsShuffle = labels.any { adapter.isShuffleActionTitle(it) },
                 supportsLike = labels.any { adapter.isLikeActionTitle(it) },
                 hasActiveSession = true,
+                artworkKey = artKey,
                 updatedAtEpochMs = System.currentTimeMillis(),
             )
             val normalized = adapter.normalizeTrack(raw, userSkipOverrideSeconds)
+            if (normalized.title.isNotBlank() || normalized.sourcePackage.isNotBlank()) {
+                lastKnownTrack = normalized
+            }
             _trackState.value = normalized
             _diagnosticState.value = SessionDiagnosticSnapshot(
                 listenerConnected = listenerConnected,
@@ -339,17 +386,20 @@ class ActiveMediaSessionRegistry(
             return
         }
 
-        val idle = MediaTrackState(hasActiveSession = false, updatedAtEpochMs = System.currentTimeMillis())
-        _trackState.value = idle
+        // Idle retention: NEVER wipe the last played track to blank when 0 sessions are active!
+        val retainedIdle = retainLastKnownWhenIdle(lastKnownTrack, System.currentTimeMillis())
+        _trackState.value = retainedIdle
         _diagnosticState.value = SessionDiagnosticSnapshot(
             listenerConnected = listenerConnected,
-            activePackage = "None",
-            discoveryPath = "None",
-            playbackStateName = "STATE_NONE",
+            activePackage = retainedIdle.sourcePackage.ifBlank { "None" },
+            discoveryPath = if (retainedIdle.title.isNotBlank()) "Idle (retained last played)" else "None",
+            playbackStateName = "STATE_IDLE",
+            trackTitle = retainedIdle.title,
+            trackArtist = retainedIdle.artist,
             lastWakePipelineStep = lastWakePipelineStep,
             capturedAtEpochMs = System.currentTimeMillis(),
         )
-        onStateChangedListener?.invoke(idle)
+        onStateChangedListener?.invoke(retainedIdle)
     }
 
     @Suppress("DEPRECATION")
@@ -384,5 +434,19 @@ class ActiveMediaSessionRegistry(
         PlaybackState.STATE_REWINDING -> "STATE_REWINDING"
         PlaybackState.STATE_ERROR -> "STATE_ERROR"
         else -> "STATE_NONE"
+    }
+
+    companion object {
+        /**
+         * Pure helper guaranteeing idle sessions preserve the last played track metadata and source
+         * while setting isPlaying = false and hasActiveSession = false.
+         */
+        fun retainLastKnownWhenIdle(lastKnown: MediaTrackState, nowEpochMs: Long): MediaTrackState {
+            return lastKnown.copy(
+                isPlaying = false,
+                hasActiveSession = false,
+                updatedAtEpochMs = nowEpochMs,
+            )
+        }
     }
 }

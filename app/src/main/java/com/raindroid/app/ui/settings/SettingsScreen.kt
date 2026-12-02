@@ -295,7 +295,7 @@ private fun AppearanceSkinSettings(
                             container.widgetSyncCoordinator.requestRefresh("settings_theme_preset")
                         }
                     },
-                    label = { Text(text = preset.name.replace("_", " ")) },
+                    label = { Text(text = preset.displayName) },
                 )
             }
         }
@@ -312,7 +312,7 @@ private fun AppearanceSkinSettings(
                             container.preferencesRepository.update { it.copy(globalSurfaceStyle = surface) }
                         }
                     },
-                    label = { Text(text = surface.name.replace("_", " ")) },
+                    label = { Text(text = surface.displayName) },
                 )
             }
         }
@@ -331,7 +331,7 @@ private fun AppearanceSkinSettings(
                             }
                         }
                     },
-                    label = { Text(text = family.name) },
+                    label = { Text(text = family.displayName) },
                 )
             }
         }
@@ -347,7 +347,7 @@ private fun AppearanceSkinSettings(
                             }
                         }
                     },
-                    label = { Text(text = meter.name.replace("_", " ")) },
+                    label = { Text(text = meter.displayName) },
                 )
             }
         }
@@ -933,6 +933,100 @@ private fun BackupSystemSettings(
             Spacer(modifier = Modifier.height(10.dp))
             RainStatusBanner(severity = StatusSeverity.INFO, title = "Backup Status", detail = msg)
         }
+    }
+
+    var importSkinOpen by remember { mutableStateOf(false) }
+    RainCard(surfaceStyle = SurfaceStyle.SOLID_CARD) {
+        Text(text = "RainSkin Packages (.rainskin.json)", style = MaterialTheme.typography.titleSmall)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Share or import portable Rainmeter-inspired visual skins into your Skin Studio.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    val activePack = BuiltInSkinPacks.byId(prefs.activeSkinPackId) ?: BuiltInSkinPacks.frostedGlassDeck
+                    val payload = BackupSerializerV2.exportSkinPack(activePack)
+                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cb.setPrimaryClip(ClipData.newPlainText("${activePack.id}.rainskin.json", payload))
+                    statusMessage = "Copied ${activePack.name} .rainskin.json to clipboard."
+                },
+            ) {
+                Text(text = "Copy Active Skin")
+            }
+            OutlinedButton(onClick = { importSkinOpen = true }) {
+                Text(text = "Import .rainskin")
+            }
+        }
+    }
+
+    if (importSkinOpen) {
+        var rawSkinJson by remember { mutableStateOf("") }
+        var skinError by remember { mutableStateOf<String?>(null) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { importSkinOpen = false },
+            title = { Text(text = "Import .rainskin.json") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Paste a RainDroid skin JSON package to save it into Skin Studio.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = rawSkinJson,
+                        onValueChange = {
+                            rawSkinJson = it
+                            skinError = null
+                        },
+                        minLines = 4,
+                        maxLines = 8,
+                        placeholder = { Text(text = "{\"format\":\"rainskin\", ...}") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    skinError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        BackupSerializerV2.importSkinPack(rawSkinJson)
+                            .onSuccess { pkg ->
+                                scope.launch {
+                                    container.widgetConfigRepository.saveCustomPreset(
+                                        name = pkg.name,
+                                        tokens = pkg.themeTokens,
+                                        surfaceStyle = pkg.containerSurfaceStyle,
+                                        defaultCardOverride = pkg.defaultCardOverride,
+                                        canvasSpec = pkg.canvasSpec,
+                                    )
+                                    statusMessage = "Imported skin package: ${pkg.name}"
+                                    importSkinOpen = false
+                                }
+                            }
+                            .onFailure { err ->
+                                skinError = err.message ?: "Invalid skin JSON"
+                            }
+                    },
+                ) {
+                    Text(text = "Import")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { importSkinOpen = false }) {
+                    Text(text = "Cancel")
+                }
+            },
+        )
     }
 
     RainCard(surfaceStyle = SurfaceStyle.SOLID_CARD) {

@@ -15,6 +15,7 @@ import com.raindroid.app.core.design.BuiltInSkinPacks
 import com.raindroid.app.core.design.SurfaceStyle
 import com.raindroid.app.core.design.ThemePresetId
 import com.raindroid.app.core.design.ThemeTokens
+import com.raindroid.app.media.MediaTrackState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -40,13 +41,16 @@ data class AppPreferencesSnapshot(
 
     // Domain 2: Media & Audio
     val preferredMediaSources: List<String> = listOf("SPOTIFY", "YOUTUBE_MUSIC", "AUDIBLE", "YOUTUBE"),
+    val customMediaPackages: Set<String> = emptySet(),
     val mediaSkipIntervalSeconds: Int = 0, // 0 = Per-App default
     val enableMediaShuffle: Boolean = true,
     val enableMediaLike: Boolean = true,
     val sleepTimerPresetMinutes: List<Int> = listOf(10, 15, 30, 45, 60),
     val sleepTimerEndEpochMs: Long = 0L,
+    val lastMediaTrackJson: String = "",
+    val lastTrackBySourceJson: String = "{}",
 
-    // Domain 3: Clock, Weather & Calendar
+    // Domain 3: Clock, Weather & Calendar + Focus Timer
     val use24HourClock: Boolean = false,
     val clockStyle: String = "BOLD_STACKED",
     val weatherEnabled: Boolean = true,
@@ -59,6 +63,10 @@ data class AppPreferencesSnapshot(
     val weatherLastSyncEpochMs: Long = 0L,
     val weatherLastError: String = "",
     val visibleCalendarIds: Set<String> = emptySet(),
+    val focusTimerRunning: Boolean = false,
+    val focusTimerEndEpochMs: Long = 0L,
+    val focusTimerDurationSeconds: Int = 25 * 60,
+    val focusTimerRemainingSeconds: Int = 25 * 60,
 
     // Domain 4: Notifications & Privacy
     val privacyModeEnabled: Boolean = false,
@@ -70,6 +78,31 @@ data class AppPreferencesSnapshot(
     val lastPeriodicSyncEpochMs: Long = 0L,
     val onboardingCompleted: Boolean = false,
 )
+
+/**
+ * Pure JSON codec for persisting and restoring global & per-source last-played MediaTrackState.
+ */
+object MediaPersistenceCodec {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    fun encodeTrack(track: MediaTrackState): String =
+        json.encodeToString(track.copy(isPlaying = false, hasActiveSession = false))
+
+    fun decodeTrack(raw: String): MediaTrackState? {
+        if (raw.isBlank()) return null
+        return runCatching { json.decodeFromString<MediaTrackState>(raw) }.getOrNull()
+    }
+
+    fun encodePerSourceMap(map: Map<String, MediaTrackState>): String {
+        val sanitized = map.mapValues { (_, v) -> v.copy(isPlaying = false, hasActiveSession = false) }
+        return json.encodeToString(sanitized)
+    }
+
+    fun decodePerSourceMap(raw: String): Map<String, MediaTrackState> {
+        if (raw.isBlank()) return emptyMap()
+        return runCatching { json.decodeFromString<Map<String, MediaTrackState>>(raw) }.getOrDefault(emptyMap())
+    }
+}
 
 class AppPreferencesRepository(
     context: Context,
@@ -84,10 +117,13 @@ class AppPreferencesRepository(
         val ACTIVE_SKIN_PACK = stringPreferencesKey("active_skin_pack")
 
         val PREFERRED_MEDIA_SOURCES = stringPreferencesKey("preferred_media_sources")
+        val CUSTOM_MEDIA_PACKAGES = stringSetPreferencesKey("custom_media_packages")
         val MEDIA_SKIP_INTERVAL = intPreferencesKey("media_skip_interval")
         val ENABLE_SHUFFLE = booleanPreferencesKey("enable_shuffle")
         val ENABLE_LIKE = booleanPreferencesKey("enable_like")
         val SLEEP_END_EPOCH = longPreferencesKey("sleep_end_epoch")
+        val LAST_MEDIA_TRACK_JSON = stringPreferencesKey("last_media_track_json")
+        val LAST_TRACK_BY_SOURCE_JSON = stringPreferencesKey("last_track_by_source_json")
 
         val USE_24H_CLOCK = booleanPreferencesKey("use_24h_clock")
         val CLOCK_STYLE = stringPreferencesKey("clock_style")
@@ -101,6 +137,10 @@ class AppPreferencesRepository(
         val WEATHER_LAST_SYNC = longPreferencesKey("weather_last_sync")
         val WEATHER_LAST_ERROR = stringPreferencesKey("weather_last_error")
         val VISIBLE_CALENDARS = stringSetPreferencesKey("visible_calendars")
+        val FOCUS_TIMER_RUNNING = booleanPreferencesKey("focus_timer_running")
+        val FOCUS_TIMER_END_MS = longPreferencesKey("focus_timer_end_ms")
+        val FOCUS_TIMER_DURATION_SEC = intPreferencesKey("focus_timer_duration_sec")
+        val FOCUS_TIMER_REMAINING_SEC = intPreferencesKey("focus_timer_remaining_sec")
 
         val PRIVACY_MODE = booleanPreferencesKey("privacy_mode")
         val NOTIF_FILTER_MODE = stringPreferencesKey("notif_filter_mode")
@@ -122,6 +162,18 @@ class AppPreferencesRepository(
             val current = decode(prefs)
             val updated = transform(current)
             encode(prefs, updated)
+        }
+    }
+
+    suspend fun persistLastPlayedMedia(
+        globalLast: MediaTrackState,
+        bySource: Map<String, MediaTrackState>,
+    ) {
+        update { cur ->
+            cur.copy(
+                lastMediaTrackJson = MediaPersistenceCodec.encodeTrack(globalLast),
+                lastTrackBySourceJson = MediaPersistenceCodec.encodePerSourceMap(bySource),
+            )
         }
     }
 
@@ -155,10 +207,13 @@ class AppPreferencesRepository(
             customThemeTokens = customTokens,
             activeSkinPackId = prefs[Keys.ACTIVE_SKIN_PACK] ?: BuiltInSkinPacks.frostedGlassDeck.id,
             preferredMediaSources = mediaSources,
+            customMediaPackages = prefs[Keys.CUSTOM_MEDIA_PACKAGES] ?: emptySet(),
             mediaSkipIntervalSeconds = prefs[Keys.MEDIA_SKIP_INTERVAL] ?: 0,
             enableMediaShuffle = prefs[Keys.ENABLE_SHUFFLE] ?: true,
             enableMediaLike = prefs[Keys.ENABLE_LIKE] ?: true,
             sleepTimerEndEpochMs = prefs[Keys.SLEEP_END_EPOCH] ?: 0L,
+            lastMediaTrackJson = prefs[Keys.LAST_MEDIA_TRACK_JSON] ?: "",
+            lastTrackBySourceJson = prefs[Keys.LAST_TRACK_BY_SOURCE_JSON] ?: "{}",
             use24HourClock = prefs[Keys.USE_24H_CLOCK] ?: false,
             clockStyle = prefs[Keys.CLOCK_STYLE] ?: "BOLD_STACKED",
             weatherEnabled = prefs[Keys.WEATHER_ENABLED] ?: true,
@@ -171,6 +226,10 @@ class AppPreferencesRepository(
             weatherLastSyncEpochMs = prefs[Keys.WEATHER_LAST_SYNC] ?: 0L,
             weatherLastError = prefs[Keys.WEATHER_LAST_ERROR] ?: "",
             visibleCalendarIds = prefs[Keys.VISIBLE_CALENDARS] ?: emptySet(),
+            focusTimerRunning = prefs[Keys.FOCUS_TIMER_RUNNING] ?: false,
+            focusTimerEndEpochMs = prefs[Keys.FOCUS_TIMER_END_MS] ?: 0L,
+            focusTimerDurationSeconds = prefs[Keys.FOCUS_TIMER_DURATION_SEC] ?: (25 * 60),
+            focusTimerRemainingSeconds = prefs[Keys.FOCUS_TIMER_REMAINING_SEC] ?: (25 * 60),
             privacyModeEnabled = prefs[Keys.PRIVACY_MODE] ?: false,
             notificationFilterMode = filterMode,
             notificationFilterPackages = prefs[Keys.NOTIF_FILTER_PACKAGES] ?: emptySet(),
@@ -189,10 +248,13 @@ class AppPreferencesRepository(
         prefs[Keys.CUSTOM_TOKENS] = json.encodeToString(s.customThemeTokens)
         prefs[Keys.ACTIVE_SKIN_PACK] = s.activeSkinPackId
         prefs[Keys.PREFERRED_MEDIA_SOURCES] = s.preferredMediaSources.joinToString(",")
+        prefs[Keys.CUSTOM_MEDIA_PACKAGES] = s.customMediaPackages
         prefs[Keys.MEDIA_SKIP_INTERVAL] = s.mediaSkipIntervalSeconds
         prefs[Keys.ENABLE_SHUFFLE] = s.enableMediaShuffle
         prefs[Keys.ENABLE_LIKE] = s.enableMediaLike
         prefs[Keys.SLEEP_END_EPOCH] = s.sleepTimerEndEpochMs
+        prefs[Keys.LAST_MEDIA_TRACK_JSON] = s.lastMediaTrackJson
+        prefs[Keys.LAST_TRACK_BY_SOURCE_JSON] = s.lastTrackBySourceJson
         prefs[Keys.USE_24H_CLOCK] = s.use24HourClock
         prefs[Keys.CLOCK_STYLE] = s.clockStyle
         prefs[Keys.WEATHER_ENABLED] = s.weatherEnabled
@@ -205,6 +267,10 @@ class AppPreferencesRepository(
         prefs[Keys.WEATHER_LAST_SYNC] = s.weatherLastSyncEpochMs
         prefs[Keys.WEATHER_LAST_ERROR] = s.weatherLastError
         prefs[Keys.VISIBLE_CALENDARS] = s.visibleCalendarIds
+        prefs[Keys.FOCUS_TIMER_RUNNING] = s.focusTimerRunning
+        prefs[Keys.FOCUS_TIMER_END_MS] = s.focusTimerEndEpochMs
+        prefs[Keys.FOCUS_TIMER_DURATION_SEC] = s.focusTimerDurationSeconds
+        prefs[Keys.FOCUS_TIMER_REMAINING_SEC] = s.focusTimerRemainingSeconds
         prefs[Keys.PRIVACY_MODE] = s.privacyModeEnabled
         prefs[Keys.NOTIF_FILTER_MODE] = s.notificationFilterMode.name
         prefs[Keys.NOTIF_FILTER_PACKAGES] = s.notificationFilterPackages

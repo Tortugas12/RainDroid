@@ -1,13 +1,9 @@
 package com.raindroid.app.ui.studio
 
 import android.appwidget.AppWidgetManager
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,13 +16,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -50,25 +44,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.raindroid.app.core.design.BuiltInSkinPacks
-import com.raindroid.app.core.design.ColorMath
+import com.raindroid.app.core.design.BuiltInWidgetTemplates
 import com.raindroid.app.core.design.RainDroidIcons
-import com.raindroid.app.core.design.SkinPack
 import com.raindroid.app.core.design.SurfaceStyle
+import com.raindroid.app.core.design.WidgetDesignTemplate
 import com.raindroid.app.core.ui.RainCard
 import com.raindroid.app.core.ui.RainEmptyState
 import com.raindroid.app.core.ui.RainSectionHeader
 import com.raindroid.app.core.ui.RainStatusBanner
 import com.raindroid.app.core.ui.StatusSeverity
-import com.raindroid.app.data.backup.BackupSerializerV2
 import com.raindroid.app.di.AppContainer
+import com.raindroid.app.ui.canvas.CanvasMiniaturePreview
 import com.raindroid.app.ui.canvas.WidgetCanvasActivity
 import com.raindroid.app.widget.CommandPillReceiver
 import com.raindroid.app.widget.DecodedWidgetConfig
@@ -78,6 +68,15 @@ import com.raindroid.app.widget.SmartFolderTileReceiver
 import com.raindroid.app.widget.WidgetArchetype
 import kotlinx.coroutines.launch
 
+/**
+ * Graphical Visual Widget Browser (rev_01 Phase 4):
+ * Displays real CanvasMiniaturePreview thumbnails across three sections:
+ * 1. My Custom Widgets (SavedWidgetDesignEntity library)
+ * 2. Active on Home Screen (Placed widgets)
+ * 3. Pre-Made Templates (6 curated BuiltInWidgetTemplates)
+ *
+ * Technical .rainskin.json import/export lives cleanly inside Settings -> Backup & System.
+ */
 @Composable
 fun WidgetsHubScreen(
     container: AppContainer,
@@ -88,13 +87,20 @@ fun WidgetsHubScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
-    val rawConfigs by container.widgetConfigRepository.configsFlow.collectAsState(initial = emptyList())
-    val decodedConfigs = remember(rawConfigs) { rawConfigs.map { container.widgetConfigRepository.decode(it) } }
-    val prefs by container.preferencesRepository.preferencesFlow.collectAsState(initial = null)
 
-    var showPinSheet by remember { mutableStateOf(false) }
+    val rawConfigs by container.widgetConfigRepository.configsFlow.collectAsState(initial = emptyList())
+    val activeConfigs = remember(rawConfigs) {
+        rawConfigs
+            .filter { it.appWidgetId > 0 }
+            .map { container.widgetConfigRepository.decode(it) }
+    }
+    val rawSavedDesigns by container.widgetConfigRepository.savedDesignsFlow.collectAsState(initial = emptyList())
+    val savedDesigns = remember(rawSavedDesigns) {
+        rawSavedDesigns.map { container.widgetConfigRepository.decodeSavedDesign(it) }
+    }
+
+    var showNewWidgetDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<DecodedWidgetConfig?>(null) }
-    var importSkinDialogOpen by remember { mutableStateOf(false) }
     var pinFeedback by remember { mutableStateOf<String?>(null) }
 
     val columns = if (isWideScreen) 3 else 1
@@ -114,7 +120,10 @@ fun WidgetsHubScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
@@ -135,9 +144,11 @@ fun WidgetsHubScreen(
                             style = MaterialTheme.typography.headlineSmall,
                         )
                         Text(
-                            text = "Rainmeter-style HUDs & home-screen canvas",
+                            text = "Visual HUD library & home-screen studio",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -152,14 +163,14 @@ fun WidgetsHubScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(text = if (isWideScreen) "Command (Ctrl+K)" else "Command")
                     }
-                    Button(onClick = { showPinSheet = true }) {
+                    Button(onClick = { showNewWidgetDialog = true }) {
                         Icon(
-                            painter = painterResource(RainDroidIcons.PinWidget),
+                            painter = painterResource(RainDroidIcons.Add),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = "Add Widget")
+                        Text(text = "New Widget")
                     }
                 }
             }
@@ -177,93 +188,125 @@ fun WidgetsHubScreen(
             }
         }
 
-        // Starter Skin Packs Gallery
-        item(span = { GridItemSpan(columns) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                RainSectionHeader(
-                    title = "Rainmeter Starter Skin Packs",
-                    subtitle = "1-tap frameless HUDs, frosted glass decks, and cyber telemetry presets",
-                    actionLabel = "Import .rainskin",
-                    onAction = { importSkinDialogOpen = true },
-                )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(BuiltInSkinPacks.all, key = { it.id }) { pack ->
-                        val isActive = prefs?.activeSkinPackId == pack.id
-                        SkinPackGalleryCard(
-                            pack = pack,
-                            isActive = isActive,
-                            onApply = {
-                                scope.launch {
-                                    container.preferencesRepository.update { cur ->
-                                        cur.copy(
-                                            activeSkinPackId = pack.id,
-                                            themePresetId = pack.themePresetId,
-                                            globalSurfaceStyle = pack.containerSurfaceStyle,
-                                        )
-                                    }
-                                    container.widgetConfigRepository.applyThemeToAllWidgets(
-                                        tokens = pack.themeTokens,
-                                        surfaceStyle = pack.containerSurfaceStyle,
-                                    )
-                                    container.widgetSyncCoordinator.requestRefresh("skin_pack_applied", debounceMs = 0L)
-                                    Toast.makeText(context, "Applied ${pack.name}", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            onExport = {
-                                val exported = BackupSerializerV2.exportSkinPack(pack)
-                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cb.setPrimaryClip(ClipData.newPlainText("${pack.id}.rainskin.json", exported))
-                                Toast.makeText(context, "Copied ${pack.name} .rainskin.json", Toast.LENGTH_SHORT).show()
-                            },
-                        )
-                    }
-                }
-            }
-        }
-
-        // Placed Widgets Section
+        // Section 1: My Custom Widgets (Reusable Library)
         item(span = { GridItemSpan(columns) }) {
             RainSectionHeader(
-                title = "Placed Widgets",
-                subtitle = "Click any widget to launch the interactive Visual Grid Canvas Editor",
+                title = "My Custom Widgets",
+                subtitle = "Reusable designs ready to place on your home screen",
+                actionLabel = "Design Blank",
+                onAction = {
+                    context.startActivity(
+                        WidgetCanvasActivity.createIntent(
+                            context = context,
+                            appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID,
+                            startInEditor = true,
+                        ),
+                    )
+                },
             )
         }
 
-        if (decodedConfigs.isEmpty()) {
+        if (savedDesigns.isEmpty()) {
+            item(span = { GridItemSpan(columns) }) {
+                RainCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    surfaceStyle = SurfaceStyle.SOLID_CARD,
+                    contentPadding = 14.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Build your personal widget library",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Customize any template below or tap Save to Library inside the Canvas Editor to reuse designs anytime.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        FilledTonalButton(
+                            onClick = {
+                                context.startActivity(
+                                    WidgetCanvasActivity.createIntent(
+                                        context = context,
+                                        appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID,
+                                        startInEditor = true,
+                                    ),
+                                )
+                            },
+                        ) {
+                            Text(text = "Create")
+                        }
+                    }
+                }
+            }
+        } else {
+            items(savedDesigns, key = { "saved_${it.designId}" }) { design ->
+                VisualDesignCard(
+                    template = design,
+                    primaryLabel = "Edit",
+                    secondaryLabel = "Pin",
+                    onPrimary = {
+                        context.startActivity(
+                            WidgetCanvasActivity.createIntent(
+                                context = context,
+                                appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID,
+                                templateId = design.designId,
+                                startInEditor = true,
+                            ),
+                        )
+                    },
+                    onSecondary = {
+                        pinFeedback = requestPinRainDroidWidget(context, design.archetype)
+                    },
+                    onDelete = {
+                        scope.launch {
+                            container.widgetConfigRepository.deleteSavedDesign(design.designId)
+                            Toast.makeText(context, "Removed ${design.name}", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+            }
+        }
+
+        // Section 2: Active on Home Screen
+        item(span = { GridItemSpan(columns) }) {
+            RainSectionHeader(
+                title = "Active on Home Screen",
+                subtitle = "Tap any live widget to edit its layout, cards, or skin",
+            )
+        }
+
+        if (activeConfigs.isEmpty()) {
             item(span = { GridItemSpan(columns) }) {
                 RainEmptyState(
                     iconRes = RainDroidIcons.Widgets,
                     title = "No widgets placed yet",
-                    message = "Pin a RainDroid HUD Deck, Modular Grid, Smart Folder, or Command Pill to your home screen, or open a starter preview canvas.",
-                    primaryActionLabel = "Add Widget to Home Screen",
-                    onPrimaryAction = { showPinSheet = true },
+                    message = "Pin a RainDroid widget from the launcher or tap New Widget below — the Placement Picker will open automatically.",
+                    primaryActionLabel = "Pin Widget to Home Screen",
+                    onPrimaryAction = { showNewWidgetDialog = true },
                 )
             }
         } else {
-            items(decodedConfigs, key = { it.appWidgetId }) { config ->
-                PlacedWidgetCard(
+            items(activeConfigs, key = { "active_${it.appWidgetId}" }) { config ->
+                ActiveWidgetVisualCard(
                     config = config,
                     onConfigure = {
                         context.startActivity(WidgetCanvasActivity.createIntent(context, config.appWidgetId))
                     },
                     onRename = { renameTarget = config },
-                    onExportSkin = {
-                        val pack = SkinPack(
-                            id = "exported_${config.displayName.lowercase().replace(" ", "_")}",
-                            name = config.displayName,
-                            tagline = "Exported from RainDroid Studio",
-                            themePresetId = config.themeTokens.presetId,
-                            containerSurfaceStyle = config.containerSurfaceStyle,
-                            themeTokens = config.themeTokens,
-                            defaultCardOverride = com.raindroid.app.core.design.CardStyleOverride(),
-                            sampleCanvasSpec = config.canvasSpec,
-                        )
-                        val json = BackupSerializerV2.exportSkinPack(pack)
-                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cb.setPrimaryClip(ClipData.newPlainText("rainskin", json))
-                        Toast.makeText(context, "Copied ${config.displayName} .rainskin.json", Toast.LENGTH_SHORT).show()
+                    onSaveToLibrary = {
+                        scope.launch {
+                            container.widgetConfigRepository.saveWidgetDesign(config)
+                            Toast.makeText(context, "Saved ${config.displayName} to My Custom Widgets", Toast.LENGTH_SHORT).show()
+                        }
                     },
                     onDelete = {
                         scope.launch {
@@ -274,24 +317,54 @@ fun WidgetsHubScreen(
                 )
             }
         }
+
+        // Section 3: Pre-Made Templates (6 Curated Designs)
+        item(span = { GridItemSpan(columns) }) {
+            RainSectionHeader(
+                title = "Pre-Made Templates",
+                subtitle = "Curated frameless HUDs, media decks, and telemetry layouts",
+            )
+        }
+
+        items(BuiltInWidgetTemplates.all, key = { "tpl_${it.designId}" }) { template ->
+            VisualDesignCard(
+                template = template,
+                primaryLabel = "Customize",
+                secondaryLabel = "Pin",
+                onPrimary = {
+                    context.startActivity(
+                        WidgetCanvasActivity.createIntent(
+                            context = context,
+                            appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID,
+                            templateId = template.designId,
+                            startInEditor = true,
+                        ),
+                    )
+                },
+                onSecondary = {
+                    pinFeedback = requestPinRainDroidWidget(context, template.archetype)
+                },
+                onDelete = null,
+            )
+        }
     }
 
-    if (showPinSheet) {
-        PinWidgetDialog(
-            onDismiss = { showPinSheet = false },
-            onPinArchetype = { archetype ->
-                val resultMsg = requestPinRainDroidWidget(context, archetype)
-                pinFeedback = resultMsg
-                showPinSheet = false
+    if (showNewWidgetDialog) {
+        NewWidgetDialog(
+            onDismiss = { showNewWidgetDialog = false },
+            onDesignCustom = {
+                showNewWidgetDialog = false
+                context.startActivity(
+                    WidgetCanvasActivity.createIntent(
+                        context = context,
+                        appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID,
+                        startInEditor = true,
+                    ),
+                )
             },
-            onOpenPreviewCanvas = { archetype ->
-                scope.launch {
-                    val previewId = -(archetype.ordinal + 100)
-                    val pack = BuiltInSkinPacks.byId(prefs?.activeSkinPackId.orEmpty()) ?: BuiltInSkinPacks.obsidianHud
-                    container.widgetConfigRepository.getOrCreateConfig(previewId, archetype, pack)
-                    showPinSheet = false
-                    context.startActivity(WidgetCanvasActivity.createIntent(context, previewId))
-                }
+            onPinArchetype = { archetype ->
+                pinFeedback = requestPinRainDroidWidget(context, archetype)
+                showNewWidgetDialog = false
             },
         )
     }
@@ -333,199 +406,123 @@ fun WidgetsHubScreen(
             },
         )
     }
-
-    if (importSkinDialogOpen) {
-        var rawSkinJson by remember { mutableStateOf("") }
-        var errorText by remember { mutableStateOf<String?>(null) }
-        AlertDialog(
-            onDismissRequest = { importSkinDialogOpen = false },
-            title = { Text(text = "Import .rainskin.json") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Paste a RainDroid skin package JSON to save it into your Skin Studio.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = rawSkinJson,
-                        onValueChange = {
-                            rawSkinJson = it
-                            errorText = null
-                        },
-                        minLines = 4,
-                        maxLines = 8,
-                        placeholder = { Text(text = "{\"format\":\"rainskin\", ...}") },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    errorText?.let { err ->
-                        Text(text = err, style = MaterialTheme.typography.bodySmall, color = Color(0xFFEF4444))
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val parsed = BackupSerializerV2.importSkinPack(rawSkinJson)
-                        parsed.onSuccess { pkg ->
-                            scope.launch {
-                                container.widgetConfigRepository.saveCustomPreset(
-                                    name = pkg.name,
-                                    tokens = pkg.themeTokens,
-                                    surfaceStyle = pkg.containerSurfaceStyle,
-                                    defaultCardOverride = pkg.defaultCardOverride,
-                                    canvasSpec = pkg.canvasSpec,
-                                )
-                                Toast.makeText(context, "Imported skin: ${pkg.name}", Toast.LENGTH_SHORT).show()
-                                importSkinDialogOpen = false
-                            }
-                        }.onFailure { err ->
-                            errorText = err.message ?: "Invalid skin JSON"
-                        }
-                    },
-                ) {
-                    Text(text = "Import Skin")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { importSkinDialogOpen = false }) {
-                    Text(text = "Cancel")
-                }
-            },
-        )
-    }
 }
 
 @Composable
-private fun SkinPackGalleryCard(
-    pack: SkinPack,
-    isActive: Boolean,
-    onApply: () -> Unit,
-    onExport: () -> Unit,
+private fun VisualDesignCard(
+    template: WidgetDesignTemplate,
+    primaryLabel: String,
+    secondaryLabel: String,
+    onPrimary: () -> Unit,
+    onSecondary: () -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
-    val accent = Color(ColorMath.parseHex(pack.themeTokens.accentHex))
-    val bg = Color(ColorMath.parseHex(pack.themeTokens.backgroundHex))
-    val ink = Color(ColorMath.parseHex(pack.themeTokens.onSurfaceHex))
-
     RainCard(
-        modifier = Modifier.width(236.dp),
+        modifier = Modifier.fillMaxWidth(),
         surfaceStyle = SurfaceStyle.SOLID_CARD,
-        accentGlow = isActive,
-        contentPadding = 14.dp,
+        onClick = onPrimary,
+        contentPadding = 12.dp,
     ) {
-        // Mini visual swatch bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(bg)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = if (pack.containerSurfaceStyle == SurfaceStyle.FRAMELESS) "FRAMELESS HUD" else pack.containerSurfaceStyle.name.replace("_", " "),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = accent,
-                )
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = accent.copy(alpha = 0.22f),
-                    border = BorderStroke(1.dp, accent),
-                ) {
-                    Text(
-                        text = pack.themeTokens.meterStyle.name.substringBefore("_"),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ink,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = pack.name,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = pack.tagline,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+        CanvasMiniaturePreview(
+            canvasSpec = template.canvasSpec,
+            themeTokens = template.themeTokens,
+            containerSurfaceStyle = template.containerSurfaceStyle,
+            height = 122.dp,
         )
         Spacer(modifier = Modifier.height(10.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = template.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = template.tagline,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+            ) {
+                Text(
+                    text = template.category,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FilledTonalButton(onClick = onApply) {
-                Text(text = if (isActive) "Active" else "Apply Pack")
+            FilledTonalButton(
+                onClick = onPrimary,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(text = primaryLabel)
             }
-            IconButton(onClick = onExport) {
-                Icon(
-                    painter = painterResource(RainDroidIcons.Export),
-                    contentDescription = "Export .rainskin.json",
-                    modifier = Modifier.size(18.dp),
-                )
+            OutlinedButton(
+                onClick = onSecondary,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(text = secondaryLabel)
+            }
+            if (onDelete != null) {
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        painter = painterResource(RainDroidIcons.Delete),
+                        contentDescription = "Delete saved widget",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PlacedWidgetCard(
+private fun ActiveWidgetVisualCard(
     config: DecodedWidgetConfig,
     onConfigure: () -> Unit,
     onRename: () -> Unit,
-    onExportSkin: () -> Unit,
+    onSaveToLibrary: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val surfaceLabel = when (config.containerSurfaceStyle) {
-        SurfaceStyle.FRAMELESS -> "Frameless HUD"
-        SurfaceStyle.FROSTED_GLASS -> "Frosted Glass"
-        SurfaceStyle.SOLID_CARD -> "Solid Card"
-        SurfaceStyle.GRADIENT -> "Gradient"
-        SurfaceStyle.IMAGE_BACKDROP -> "Image Backdrop"
-    }
-    val archetypeLabel = config.archetype.defaultDisplayName
-    val accent = Color(ColorMath.parseHex(config.themeTokens.accentHex))
 
     RainCard(
         modifier = Modifier.fillMaxWidth(),
         surfaceStyle = SurfaceStyle.SOLID_CARD,
         onClick = onConfigure,
         onSecondaryClick = { menuExpanded = true },
+        contentPadding = 12.dp,
     ) {
+        CanvasMiniaturePreview(
+            canvasSpec = config.canvasSpec,
+            themeTokens = config.themeTokens,
+            containerSurfaceStyle = config.containerSurfaceStyle,
+            height = 122.dp,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = accent.copy(alpha = 0.16f),
-            ) {
-                Icon(
-                    painter = painterResource(RainDroidIcons.Widgets),
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier
-                        .padding(8.dp)
-                        .size(20.dp),
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                // Zero raw appWidgetId leaks — always displays human-readable widget name
                 Text(
                     text = config.displayName,
                     style = MaterialTheme.typography.titleMedium,
@@ -533,7 +530,7 @@ private fun PlacedWidgetCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "$archetypeLabel · $surfaceLabel · ${config.canvasSpec.tiles.size} tiles",
+                    text = "${config.archetype.defaultDisplayName} · ${config.containerSurfaceStyle.displayName} · ${config.canvasSpec.tiles.size} cards",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -567,10 +564,10 @@ private fun PlacedWidgetCard(
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text(text = "Export .rainskin.json") },
+                        text = { Text(text = "Save to My Custom Widgets") },
                         onClick = {
                             menuExpanded = false
-                            onExportSkin()
+                            onSaveToLibrary()
                         },
                     )
                     DropdownMenuItem(
@@ -587,26 +584,53 @@ private fun PlacedWidgetCard(
 }
 
 @Composable
-private fun PinWidgetDialog(
+private fun NewWidgetDialog(
     onDismiss: () -> Unit,
+    onDesignCustom: () -> Unit,
     onPinArchetype: (WidgetArchetype) -> Unit,
-    onOpenPreviewCanvas: (WidgetArchetype) -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text = "Add Widget to Home Screen") },
+        title = { Text(text = "New RainDroid Widget") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                RainCard(
+                    surfaceStyle = SurfaceStyle.SOLID_CARD,
+                    cornerRadius = 14.dp,
+                    contentPadding = 12.dp,
+                    onClick = onDesignCustom,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = "Design Custom Widget", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Build in the visual canvas and save to your library",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FilledTonalButton(onClick = onDesignCustom) {
+                            Text(text = "Open")
+                        }
+                    }
+                }
+
                 Text(
-                    text = "Choose a RainDroid widget archetype to pin via your launcher or design directly in the Visual Canvas.",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "Or Pin Directly to Home Screen",
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+
                 WidgetArchetype.entries.forEach { archetype ->
                     RainCard(
                         surfaceStyle = SurfaceStyle.SOLID_CARD,
                         cornerRadius = 14.dp,
-                        contentPadding = 12.dp,
+                        contentPadding = 10.dp,
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -617,9 +641,9 @@ private fun PinWidgetDialog(
                                 Text(text = archetype.defaultDisplayName, style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     text = when (archetype) {
-                                        WidgetArchetype.FULL_DECK -> "Multi-tile Rainmeter HUD (Clock, Weather, Telemetry, Media)"
+                                        WidgetArchetype.FULL_DECK -> "Multi-card HUD (Clock, Weather, Telemetry, Media)"
                                         WidgetArchetype.MODULAR_GRID -> "Compact modular tile canvas"
-                                        WidgetArchetype.SMART_FOLDER_TILE -> "Compact tile launching translucent Smart Folder overlay"
+                                        WidgetArchetype.SMART_FOLDER_TILE -> "Compact tile launching translucent Smart Folder"
                                         WidgetArchetype.COMMAND_PILL -> "1-tap floating Spotlight launcher"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
@@ -627,13 +651,8 @@ private fun PinWidgetDialog(
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Column(horizontalAlignment = Alignment.End) {
-                                Button(onClick = { onPinArchetype(archetype) }) {
-                                    Text(text = "Pin")
-                                }
-                                TextButton(onClick = { onOpenPreviewCanvas(archetype) }) {
-                                    Text(text = "Design")
-                                }
+                            Button(onClick = { onPinArchetype(archetype) }) {
+                                Text(text = "Pin")
                             }
                         }
                     }

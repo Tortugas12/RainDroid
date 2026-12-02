@@ -47,6 +47,9 @@
         <package android:name="com.amazon.mp3" />
         <package android:name="com.audible.application" />
         <package android:name="com.overdrive.mobile.android.libby" />
+        <package android:name="com.aspiro.tidal" />
+        <package android:name="com.qobuz.music" />
+        <package android:name="in.krosbits.musicolet" />
         <package android:name="com.google.android.keep" />
         <package android:name="com.google.android.calendar" />
     </queries>
@@ -97,6 +100,17 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.RainDroid.TranslucentOverlay" />
+
+        <!-- Floating Media Hub & Source Switcher Overlay -->
+        <activity
+            android:name=".ui.popup.MediaHubPopupActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:noHistory="true"
             android:resizeableActivity="true"
             android:taskAffinity=""
             android:theme="@style/Theme.RainDroid.TranslucentOverlay" />

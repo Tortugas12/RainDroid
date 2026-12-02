@@ -10,7 +10,10 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.data.repo.DeviceTelemetrySnapshot
+import java.time.LocalDateTime
+import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.sin
 
 /**
  * Shared bitmaps hoisted ONCE inside provideGlance BEFORE provideContent so SizeMode.Exact
@@ -19,9 +22,12 @@ import kotlin.math.max
  */
 data class WidgetHoistedBitmaps(
     val albumArt: Bitmap? = null,
+    val blurredAlbumBackdrop: Bitmap? = null,
     val batteryGauge: Bitmap? = null,
     val ramGauge: Bitmap? = null,
     val storageGauge: Bitmap? = null,
+    val batteryDetailRing: Bitmap? = null,
+    val analogClockDial: Bitmap? = null,
     val appIcons: Map<String, Bitmap> = emptyMap(),
 )
 
@@ -64,6 +70,24 @@ object WidgetBitmapMemory {
         }
     }
 
+    /**
+     * Creates a lightweight softened/tinted opaque backdrop bitmap (<= 160px, RGB_565) from album art.
+     */
+    fun renderSoftArtworkBackdrop(
+        source: Bitmap?,
+        scrimArgb: Int = 0xAA0B1018.toInt(),
+    ): Bitmap? {
+        if (source == null || source.isRecycled) return null
+        return runCatching {
+            val tiny = source.scale(24, 24)
+            val soft = tiny.scale(144, 96)
+            val canvas = Canvas(soft)
+            val scrimPaint = Paint().apply { color = scrimArgb }
+            canvas.drawRect(0f, 0f, soft.width.toFloat(), soft.height.toFloat(), scrimPaint)
+            soft.copy(Bitmap.Config.RGB_565, false) ?: soft
+        }.getOrNull()
+    }
+
     fun renderAppIconBitmap(
         context: Context,
         packageName: String,
@@ -80,9 +104,6 @@ object WidgetBitmapMemory {
         }.getOrNull()
     }
 
-    /**
-     * Renders a crisp Rainmeter-style circular arc gauge to a downsampled Glance-safe Bitmap (<= 128px).
-     */
     fun renderCircularArcGaugeBitmap(
         percent: Int,
         label: String,
@@ -133,6 +154,84 @@ object WidgetBitmapMemory {
             textSize = capped * 0.145f
         }
         canvas.drawText(label.uppercase(), capped / 2f, capped * 0.77f, labelPaint)
+
+        return bmp
+    }
+
+    /**
+     * Renders a crisp minimalist Rainmeter-style analog clock dial to a Glance-safe Bitmap (<= 128px).
+     */
+    fun renderAnalogClockBitmap(
+        now: LocalDateTime,
+        accentArgb: Int,
+        textArgb: Int,
+        sizePx: Int = 124,
+    ): Bitmap {
+        val capped = sizePx.coerceIn(64, MAX_CIRCULAR_GAUGE_PX)
+        val bmp = createBitmap(capped, capped)
+        val canvas = Canvas(bmp)
+        val cx = capped / 2f
+        val cy = capped / 2f
+        val radius = capped * 0.44f
+
+        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = capped * 0.028f
+            color = ColorMath.withAlpha(textArgb, 0.35f)
+        }
+        canvas.drawCircle(cx, cy, radius, ringPaint)
+
+        val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        for (i in 0 until 12) {
+            val angleRad = Math.toRadians((i * 30.0) - 90.0)
+            val isMajor = i % 3 == 0
+            tickPaint.strokeWidth = if (isMajor) capped * 0.032f else capped * 0.016f
+            tickPaint.color = if (isMajor) accentArgb else ColorMath.withAlpha(textArgb, 0.45f)
+            val inner = radius * if (isMajor) 0.78f else 0.86f
+            val outer = radius * 0.96f
+            canvas.drawLine(
+                cx + (cos(angleRad) * inner).toFloat(),
+                cy + (sin(angleRad) * inner).toFloat(),
+                cx + (cos(angleRad) * outer).toFloat(),
+                cy + (sin(angleRad) * outer).toFloat(),
+                tickPaint,
+            )
+        }
+
+        val hourAngle = Math.toRadians(((now.hour % 12) + now.minute / 60.0) * 30.0 - 90.0)
+        val minuteAngle = Math.toRadians((now.minute * 6.0) - 90.0)
+
+        val hourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textArgb
+            strokeWidth = capped * 0.052f
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawLine(
+            cx,
+            cy,
+            cx + (cos(hourAngle) * radius * 0.50f).toFloat(),
+            cy + (sin(hourAngle) * radius * 0.50f).toFloat(),
+            hourPaint,
+        )
+
+        val minutePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentArgb
+            strokeWidth = capped * 0.034f
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawLine(
+            cx,
+            cy,
+            cx + (cos(minuteAngle) * radius * 0.72f).toFloat(),
+            cy + (sin(minuteAngle) * radius * 0.72f).toFloat(),
+            minutePaint,
+        )
+
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentArgb }
+        canvas.drawCircle(cx, cy, capped * 0.045f, dotPaint)
 
         return bmp
     }

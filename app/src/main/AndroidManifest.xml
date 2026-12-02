@@ -34,6 +34,9 @@
             <action android:name="androidx.media3.session.MediaSessionService" />
         </intent>
         <intent>
+            <action android:name="android.media.MediaSession2Service" />
+        </intent>
+        <intent>
             <action android:name="android.intent.action.MEDIA_BUTTON" />
         </intent>
         <intent>
@@ -166,6 +169,11 @@
         <!-- Sleep Timer Alarm Receiver -->
         <receiver
             android:name=".media.SleepTimerAlarmReceiver"
+            android:exported="false" />
+
+        <!-- Exact Design Widget Pinning Callback Receiver -->
+        <receiver
+            android:name=".widget.PinWidgetConfirmedReceiver"
             android:exported="false" />
 
         <!-- Glance Widget Receivers (4 Archetypes) -->

@@ -3,14 +3,18 @@ package com.raindroid.app.media
 import android.app.Notification
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.StatusBarNotification
+import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -18,6 +22,7 @@ import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.ConcurrentHashMap
 
 data class CachedNotificationMediaEntry(
     val packageName: String,
@@ -29,11 +34,25 @@ data class CachedNotificationMediaEntry(
 )
 
 /**
- * Dual-path active media session tracker with persistent last-played state retention:
- * 1) Primary: MediaSessionManager active MediaController list on mainHandler.
- * 2) Fallback: StatusBarNotification EXTRA_MEDIA_SESSION token + notification actions/metadata.
- * 3) Idle retention: Never wipes track metadata to blank when 0 sessions are active; retains
- *    lastKnownTrack with isPlaying = false, hasActiveSession = false so Play resumes cleanly.
+ * Pure descriptor used by [ActiveMediaSessionRegistry.selectPrimaryPackage] so active-playing
+ * promotion and 15-second switch grace logic can be deterministically unit tested.
+ */
+data class SessionSelectionCandidate(
+    val packageName: String,
+    val isPlayingOrBuffering: Boolean,
+    val isPaused: Boolean,
+    val lastUpdatedMs: Long,
+)
+
+/**
+ * Non-destructive dual-path active media session registry (rev_02):
+ * 1) Maintains separate [sessionManagerControllers] and [notificationTokenControllers] maps
+ *    so notification-derived tokens are never wiped when MediaSessionManager ticks.
+ * 2) Registers MediaController.Callback + MediaControllerCompat.Callback ONLY when a session
+ *    token is newly observed; unregisters ONLY when removed from both sources or destroyed.
+ * 3) Immediately promotes any STATE_PLAYING / STATE_BUFFERING controller outside the 15-second
+ *    manual-switch grace period, pausing the previously active source.
+ * 4) Computes live playback position clamped to durationMs and cross-checks AudioManager.isMusicActive.
  */
 class ActiveMediaSessionRegistry(
     private val context: Context,
@@ -41,15 +60,31 @@ class ActiveMediaSessionRegistry(
     private val artworkCache: LiveMediaArtworkCache,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val activeControllers = LinkedHashMap<String, MediaController>()
-    private val activeCallbacks = HashMap<String, MediaController.Callback>()
-    private val notificationMediaCache = LinkedHashMap<String, CachedNotificationMediaEntry>()
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
+    private val sessionManagerControllers = ConcurrentHashMap<String, MediaController>()
+    private val notificationTokenControllers = ConcurrentHashMap<String, MediaController>()
+    private val registeredTokens = ConcurrentHashMap<String, MediaSession.Token>()
+    private val activeCallbacks = ConcurrentHashMap<String, MediaController.Callback>()
+    private val activeCompatControllers = ConcurrentHashMap<String, MediaControllerCompat>()
+    private val activeCompatCallbacks = ConcurrentHashMap<String, MediaControllerCompat.Callback>()
+    private val lastUpdatedByPackage = ConcurrentHashMap<String, Long>()
+    private val notificationMediaCache = ConcurrentHashMap<String, CachedNotificationMediaEntry>()
 
     @Volatile
     private var listenerConnected: Boolean = false
 
     @Volatile
     private var preferredSourcePackage: String? = null
+
+    @Volatile
+    private var switchedAwayPackage: String? = null
+
+    @Volatile
+    private var switchedAwayTimestampMs: Long = 0L
+
+    @Volatile
+    private var lastWakeCommandTimestampMs: Long = 0L
 
     @Volatile
     private var lastWakePipelineStep: String = "Idle"
@@ -96,12 +131,46 @@ class ActiveMediaSessionRegistry(
 
     fun recordWakeStep(step: String) {
         lastWakePipelineStep = step
+        lastWakeCommandTimestampMs = System.currentTimeMillis()
         recomputeActiveState()
     }
 
     fun setPreferredPackage(packageName: String?) {
+        val previous = preferredSourcePackage
+        if (!previous.isNullOrBlank() && !previous.equals(packageName, ignoreCase = true)) {
+            switchedAwayPackage = previous
+            switchedAwayTimestampMs = System.currentTimeMillis()
+        }
         preferredSourcePackage = packageName
+        if (!packageName.isNullOrBlank()) {
+            lastUpdatedByPackage[packageName] = System.currentTimeMillis()
+        }
         recomputeActiveState()
+    }
+
+    /**
+     * Registers a MediaController obtained directly from Stage 1 MediaBrowserService wake
+     * without clearing any existing session-manager or notification controllers.
+     */
+    fun registerWakeController(controller: MediaController) {
+        mainHandler.post {
+            val pkg = controller.packageName
+            if (pkg.isNullOrBlank()) return@post
+            notificationTokenControllers[pkg] = controller
+            lastUpdatedByPackage[pkg] = System.currentTimeMillis()
+            ensureCallbacksRegistered(pkg, controller)
+            recomputeActiveState()
+        }
+    }
+
+    /**
+     * Cross-checks AudioManager.isMusicActive during post-command sync when a player has just
+     * been woken and its MediaSession state hasn't settled yet.
+     */
+    fun reconcileAudioManagerTruth() {
+        mainHandler.post {
+            recomputeActiveState(checkAudioManagerTruth = true)
+        }
     }
 
     /**
@@ -110,8 +179,9 @@ class ActiveMediaSessionRegistry(
      */
     fun getActiveSessionStates(): Map<String, Boolean> {
         val states = LinkedHashMap<String, Boolean>()
-        activeControllers.forEach { (pkg, ctrl) ->
-            states[pkg] = ctrl.playbackState?.state == PlaybackState.STATE_PLAYING
+        mergedControllers().forEach { (pkg, ctrl) ->
+            val st = ctrl.playbackState?.state
+            states[pkg] = st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
         }
         notificationMediaCache.forEach { (pkg, entry) ->
             if (!states.containsKey(pkg)) {
@@ -124,39 +194,44 @@ class ActiveMediaSessionRegistry(
 
     fun updateActiveControllers(controllers: List<MediaController>?) {
         mainHandler.post {
-            clearCallbacks()
-            activeControllers.clear()
+            val incoming = LinkedHashMap<String, MediaController>()
             controllers.orEmpty().forEach { controller ->
                 val pkg = controller.packageName
-                if (pkg.isNullOrBlank()) return@forEach
-                activeControllers[pkg] = controller
-                val cb = object : MediaController.Callback() {
-                    override fun onPlaybackStateChanged(state: PlaybackState?) {
-                        recomputeActiveState()
-                    }
-
-                    override fun onMetadataChanged(metadata: MediaMetadata?) {
-                        recomputeActiveState()
-                    }
-
-                    override fun onSessionDestroyed() {
-                        activeControllers.remove(pkg)
-                        activeCallbacks.remove(pkg)
-                        recomputeActiveState()
-                    }
-                }
-                runCatching {
-                    controller.registerCallback(cb, mainHandler)
-                    activeCallbacks[pkg] = cb
+                if (!pkg.isNullOrBlank()) {
+                    incoming[pkg] = controller
                 }
             }
+
+            // Remove only controllers that disappeared from sessionManagerControllers
+            val removedKeys = sessionManagerControllers.keys.filter { it !in incoming.keys }
+            removedKeys.forEach { pkg ->
+                sessionManagerControllers.remove(pkg)
+                if (!notificationTokenControllers.containsKey(pkg)) {
+                    unregisterCallbacksForPackage(pkg)
+                }
+            }
+
+            // Add or update only when token changed — never destructively wipe active callbacks
+            val now = System.currentTimeMillis()
+            incoming.forEach { (pkg, controller) ->
+                val prev = sessionManagerControllers[pkg]
+                sessionManagerControllers[pkg] = controller
+                if (prev == null || prev.sessionToken != controller.sessionToken) {
+                    lastUpdatedByPackage[pkg] = now
+                    ensureCallbacksRegistered(pkg, controller)
+                }
+            }
+
             recomputeActiveState()
         }
     }
 
     fun syncFromNotifications(notifications: Array<StatusBarNotification>?) {
         mainHandler.post {
-            notificationMediaCache.clear()
+            val freshCache = LinkedHashMap<String, CachedNotificationMediaEntry>()
+            val freshTokenPkgs = HashSet<String>()
+            val now = System.currentTimeMillis()
+
             notifications.orEmpty().forEach { sbn ->
                 val extras = sbn.notification?.extras ?: return@forEach
                 val token = extractMediaToken(sbn.notification)
@@ -168,7 +243,7 @@ class ActiveMediaSessionRegistry(
                 val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
                 val actions = sbn.notification.actions?.toList().orEmpty()
                 val largeIcon = extractLargeIcon(sbn.notification)
-                notificationMediaCache[sbn.packageName] = CachedNotificationMediaEntry(
+                freshCache[sbn.packageName] = CachedNotificationMediaEntry(
                     packageName = sbn.packageName,
                     title = title,
                     subtitle = text,
@@ -177,30 +252,57 @@ class ActiveMediaSessionRegistry(
                     largeIcon = largeIcon,
                 )
 
-                if (token != null && !activeControllers.containsKey(sbn.packageName)) {
-                    runCatching {
-                        val fallbackController = MediaController(context, token)
-                        activeControllers[sbn.packageName] = fallbackController
+                if (token != null) {
+                    freshTokenPkgs += sbn.packageName
+                    val existing = notificationTokenControllers[sbn.packageName]
+                    if (existing == null || existing.sessionToken != token) {
+                        runCatching {
+                            val fallbackController = MediaController(context, token)
+                            notificationTokenControllers[sbn.packageName] = fallbackController
+                            lastUpdatedByPackage[sbn.packageName] = now
+                            if (!sessionManagerControllers.containsKey(sbn.packageName)) {
+                                ensureCallbacksRegistered(sbn.packageName, fallbackController)
+                            }
+                        }
                     }
                 }
             }
+
+            notificationMediaCache.clear()
+            notificationMediaCache.putAll(freshCache)
+
+            // Prune stale notification controllers whose notifications were dismissed (and not in sessionManager)
+            val staleNotifPkgs = notificationTokenControllers.keys.filter { pkg ->
+                pkg !in freshTokenPkgs && (now - (lastUpdatedByPackage[pkg] ?: 0L)) > WAKE_CONTROLLER_TTL_MS
+            }
+            staleNotifPkgs.forEach { pkg ->
+                notificationTokenControllers.remove(pkg)
+                if (!sessionManagerControllers.containsKey(pkg)) {
+                    unregisterCallbacksForPackage(pkg)
+                }
+            }
+
             recomputeActiveState()
         }
     }
 
     fun getController(packageName: String? = null): MediaController? {
+        val merged = mergedControllers()
         if (!packageName.isNullOrBlank()) {
-            return activeControllers[packageName]
+            return merged[packageName]
         }
         return selectPrimaryController()?.second
     }
 
-    fun getAllControllers(): List<MediaController> = activeControllers.values.toList()
+    fun getAllControllers(): List<MediaController> = mergedControllers().values.toList()
 
     fun getNotificationActions(packageName: String): List<Notification.Action> =
         notificationMediaCache[packageName]?.actions.orEmpty()
 
     fun getMediaControllerCompat(controller: MediaController): MediaControllerCompat? {
+        activeCompatControllers[controller.packageName]?.let { existing ->
+            if (existing.sessionToken.token == controller.sessionToken) return existing
+        }
         return runCatching {
             val compatToken = MediaSessionCompat.Token.fromToken(controller.sessionToken)
             MediaControllerCompat(context, compatToken)
@@ -211,39 +313,142 @@ class ActiveMediaSessionRegistry(
 
     fun release() {
         mainHandler.post {
-            clearCallbacks()
-            activeControllers.clear()
+            activeCallbacks.keys.toList().forEach { unregisterCallbacksForPackage(it) }
+            sessionManagerControllers.clear()
+            notificationTokenControllers.clear()
             notificationMediaCache.clear()
             listenerConnected = false
             recomputeActiveState()
         }
     }
 
-    private fun clearCallbacks() {
-        activeCallbacks.forEach { (pkg, cb) ->
-            runCatching { activeControllers[pkg]?.unregisterCallback(cb) }
+    private fun mergedControllers(): Map<String, MediaController> {
+        val merged = LinkedHashMap<String, MediaController>()
+        notificationTokenControllers.forEach { (pkg, ctrl) -> merged[pkg] = ctrl }
+        sessionManagerControllers.forEach { (pkg, ctrl) -> merged[pkg] = ctrl }
+        return merged
+    }
+
+    private fun ensureCallbacksRegistered(pkg: String, controller: MediaController) {
+        val existingToken = registeredTokens[pkg]
+        if (existingToken != null && existingToken == controller.sessionToken && activeCallbacks.containsKey(pkg)) {
+            return
         }
-        activeCallbacks.clear()
+        unregisterCallbacksForPackage(pkg)
+
+        val cb = object : MediaController.Callback() {
+            override fun onPlaybackStateChanged(state: PlaybackState?) {
+                lastUpdatedByPackage[pkg] = System.currentTimeMillis()
+                recomputeActiveState()
+            }
+
+            override fun onMetadataChanged(metadata: MediaMetadata?) {
+                lastUpdatedByPackage[pkg] = System.currentTimeMillis()
+                recomputeActiveState()
+            }
+
+            override fun onExtrasChanged(extras: Bundle?) {
+                lastUpdatedByPackage[pkg] = System.currentTimeMillis()
+                recomputeActiveState()
+            }
+
+            override fun onSessionDestroyed() {
+                sessionManagerControllers.remove(pkg)
+                notificationTokenControllers.remove(pkg)
+                unregisterCallbacksForPackage(pkg)
+                recomputeActiveState()
+            }
+        }
+        runCatching {
+            controller.registerCallback(cb, mainHandler)
+            activeCallbacks[pkg] = cb
+            registeredTokens[pkg] = controller.sessionToken
+        }
+
+        // Also register MediaControllerCompat.Callback for shuffle mode, compat metadata, and compat playback state
+        runCatching {
+            val compatToken = MediaSessionCompat.Token.fromToken(controller.sessionToken)
+            val compat = MediaControllerCompat(context, compatToken)
+            val compatCb = object : MediaControllerCompat.Callback() {
+                override fun onShuffleModeChanged(shuffleMode: Int) {
+                    lastUpdatedByPackage[pkg] = System.currentTimeMillis()
+                    recomputeActiveState()
+                }
+
+                override fun onMetadataChanged(metadata: MediaMetadataCompat?) {
+                    lastUpdatedByPackage[pkg] = System.currentTimeMillis()
+                    recomputeActiveState()
+                }
+
+                override fun onPlaybackStateChanged(state: PlaybackStateCompat?) {
+                    lastUpdatedByPackage[pkg] = System.currentTimeMillis()
+                    recomputeActiveState()
+                }
+            }
+            compat.registerCallback(compatCb, mainHandler)
+            activeCompatControllers[pkg] = compat
+            activeCompatCallbacks[pkg] = compatCb
+        }
+    }
+
+    private fun unregisterCallbacksForPackage(pkg: String) {
+        activeCallbacks.remove(pkg)?.let { cb ->
+            runCatching { sessionManagerControllers[pkg]?.unregisterCallback(cb) }
+            runCatching { notificationTokenControllers[pkg]?.unregisterCallback(cb) }
+        }
+        val compat = activeCompatControllers.remove(pkg)
+        val compatCb = activeCompatCallbacks.remove(pkg)
+        if (compat != null && compatCb != null) {
+            runCatching { compat.unregisterCallback(compatCb) }
+        }
+        registeredTokens.remove(pkg)
     }
 
     private fun selectPrimaryController(): Pair<String, MediaController>? {
-        val preferred = preferredSourcePackage
-        if (!preferred.isNullOrBlank()) {
-            activeControllers[preferred]?.let { return preferred to it }
-        }
-        activeControllers.entries.firstOrNull { (_, ctrl) ->
-            ctrl.playbackState?.state == PlaybackState.STATE_PLAYING
-        }?.let { return it.key to it.value }
+        val merged = mergedControllers()
+        if (merged.isEmpty()) return null
 
-        activeControllers.entries.firstOrNull { (_, ctrl) ->
+        val now = System.currentTimeMillis()
+        val candidates = merged.map { (pkg, ctrl) ->
             val st = ctrl.playbackState?.state
-            st == PlaybackState.STATE_PAUSED || st == PlaybackState.STATE_BUFFERING
-        }?.let { return it.key to it.value }
+            SessionSelectionCandidate(
+                packageName = pkg,
+                isPlayingOrBuffering = st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING,
+                isPaused = st == PlaybackState.STATE_PAUSED,
+                lastUpdatedMs = lastUpdatedByPackage[pkg] ?: 0L,
+            )
+        }
 
-        return activeControllers.entries.firstOrNull()?.let { it.key to it.value }
+        val chosenPkg = selectPrimaryPackage(
+            candidates = candidates,
+            preferredPackage = preferredSourcePackage,
+            switchedAwayPackage = switchedAwayPackage,
+            switchedAwayTimestampMs = switchedAwayTimestampMs,
+            nowMs = now,
+        ) ?: return null
+
+        val chosenCtrl = merged[chosenPkg] ?: return null
+        val chosenState = chosenCtrl.playbackState?.state
+        val isChosenActivelyPlaying = chosenState == PlaybackState.STATE_PLAYING || chosenState == PlaybackState.STATE_BUFFERING
+
+        // Active-playing promotion: if another app started playing outside the 15s grace window,
+        // promote it to preferredSourcePackage and pause any other playing controller.
+        if (isChosenActivelyPlaying && !chosenPkg.equals(preferredSourcePackage, ignoreCase = true)) {
+            val previousPreferred = preferredSourcePackage
+            preferredSourcePackage = chosenPkg
+            if (!previousPreferred.isNullOrBlank()) {
+                merged[previousPreferred]?.let { prevCtrl ->
+                    if (prevCtrl.playbackState?.state == PlaybackState.STATE_PLAYING) {
+                        runCatching { prevCtrl.transportControls.pause() }
+                    }
+                }
+            }
+        }
+
+        return chosenPkg to chosenCtrl
     }
 
-    private fun recomputeActiveState() {
+    private fun recomputeActiveState(checkAudioManagerTruth: Boolean = false) {
         val selected = selectPrimaryController()
         if (selected != null) {
             val (pkg, controller) = selected
@@ -260,16 +465,29 @@ class ActiveMediaSessionRegistry(
                 ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
                 ?: notifEntry?.subtitle.orEmpty()
             val album = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
-            val duration = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-            val isPlaying = state?.state == PlaybackState.STATE_PLAYING
+            val duration = (meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L).coerceAtLeast(0L)
+
+            val rawState = state?.state ?: PlaybackState.STATE_NONE
+            val recentWake = (System.currentTimeMillis() - lastWakeCommandTimestampMs) < AUDIO_TRUTH_WINDOW_MS
+            val audioActiveTruth = checkAudioManagerTruth &&
+                recentWake &&
+                (rawState == PlaybackState.STATE_NONE || rawState == PlaybackState.STATE_PAUSED) &&
+                runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
+
+            val isPlaying = rawState == PlaybackState.STATE_PLAYING ||
+                rawState == PlaybackState.STATE_BUFFERING ||
+                audioActiveTruth
+
             val speed = (state?.playbackSpeed ?: 1f).takeIf { it > 0f } ?: 1f
             val basePos = state?.position ?: 0L
-            val positionMs = if (isPlaying && state.lastPositionUpdateTime > 0L) {
-                val elapsed = (android.os.SystemClock.elapsedRealtime() - state.lastPositionUpdateTime).coerceAtLeast(0L)
-                (basePos + (elapsed * speed).toLong()).coerceAtLeast(0L)
-            } else {
-                basePos.coerceAtLeast(0L)
-            }
+            val positionMs = computeLivePositionMs(
+                basePositionMs = basePos,
+                lastPositionUpdateTimeMs = state?.lastPositionUpdateTime ?: 0L,
+                playbackSpeed = speed,
+                isPlaying = rawState == PlaybackState.STATE_PLAYING,
+                durationMs = duration,
+                nowElapsedRealtimeMs = SystemClock.elapsedRealtime(),
+            )
 
             val artBitmap = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
@@ -303,7 +521,7 @@ class ActiveMediaSessionRegistry(
                 album = album,
                 isPlaying = isPlaying,
                 positionMs = positionMs,
-                durationMs = duration.coerceAtLeast(0L),
+                durationMs = duration,
                 playbackSpeed = speed,
                 supportsShuffle = shuffleViaCompat || shuffleViaNotif,
                 shuffleEnabled = shuffleEnabled,
@@ -318,15 +536,20 @@ class ActiveMediaSessionRegistry(
                 lastKnownTrack = normalized
             }
             _trackState.value = normalized
+            val discoveryPath = when {
+                sessionManagerControllers.containsKey(pkg) -> "MediaSessionManager active controller"
+                notifEntry != null -> "Notification EXTRA_MEDIA_SESSION token"
+                else -> "MediaBrowser wake controller"
+            }
             _diagnosticState.value = SessionDiagnosticSnapshot(
                 listenerConnected = listenerConnected,
                 activePackage = pkg,
-                discoveryPath = if (notifEntry != null && activeCallbacks[pkg] == null) {
-                    "Notification EXTRA_MEDIA_SESSION fallback"
+                discoveryPath = discoveryPath,
+                playbackStateName = if (audioActiveTruth) {
+                    "${playbackStateLabel(rawState)} (AudioManager active)"
                 } else {
-                    "MediaSessionManager active controller"
+                    playbackStateLabel(rawState)
                 },
-                playbackStateName = playbackStateLabel(state?.state),
                 trackTitle = normalized.title,
                 trackArtist = normalized.artist,
                 supportedActionsMask = actionsMask,
@@ -334,7 +557,7 @@ class ActiveMediaSessionRegistry(
                 supportsLike = normalized.supportsLike,
                 notificationActionLabels = notifLabels,
                 lastWakePipelineStep = lastWakePipelineStep,
-                activeSessionPackages = activeControllers.keys.toList(),
+                activeSessionPackages = mergedControllers().keys.toList(),
                 capturedAtEpochMs = System.currentTimeMillis(),
             )
             onStateChangedListener?.invoke(normalized)
@@ -437,6 +660,70 @@ class ActiveMediaSessionRegistry(
     }
 
     companion object {
+        const val SWITCH_GRACE_PERIOD_MS: Long = 15_000L
+        private const val WAKE_CONTROLLER_TTL_MS: Long = 6_000L
+        private const val AUDIO_TRUTH_WINDOW_MS: Long = 3_500L
+
+        /**
+         * Pure controller selection policy with active-playing promotion and 15-second switch grace:
+         * 1. Any non-grace-blocked controller in STATE_PLAYING or STATE_BUFFERING wins immediately.
+         * 2. Otherwise prefer [preferredPackage] if present.
+         * 3. Otherwise choose the most recently updated active controller.
+         */
+        fun selectPrimaryPackage(
+            candidates: List<SessionSelectionCandidate>,
+            preferredPackage: String?,
+            switchedAwayPackage: String?,
+            switchedAwayTimestampMs: Long,
+            nowMs: Long,
+        ): String? {
+            if (candidates.isEmpty()) return null
+            val graceActive = !switchedAwayPackage.isNullOrBlank() &&
+                (nowMs - switchedAwayTimestampMs) in 0L until SWITCH_GRACE_PERIOD_MS
+
+            // 1. Actively playing / buffering controller outside 15s switch grace window
+            val activePlaying = candidates
+                .filter { cand ->
+                    cand.isPlayingOrBuffering &&
+                        !(graceActive && cand.packageName.equals(switchedAwayPackage, ignoreCase = true))
+                }
+                .maxByOrNull { it.lastUpdatedMs }
+            if (activePlaying != null) {
+                return activePlaying.packageName
+            }
+
+            // 2. Preferred source package if present
+            if (!preferredPackage.isNullOrBlank()) {
+                candidates.firstOrNull { it.packageName.equals(preferredPackage, ignoreCase = true) }
+                    ?.let { return it.packageName }
+            }
+
+            // 3. Most recently updated active controller
+            return candidates.maxByOrNull { it.lastUpdatedMs }?.packageName
+        }
+
+        /**
+         * Computes live playback position extrapolated from lastPositionUpdateTime and clamped to durationMs.
+         */
+        fun computeLivePositionMs(
+            basePositionMs: Long,
+            lastPositionUpdateTimeMs: Long,
+            playbackSpeed: Float,
+            isPlaying: Boolean,
+            durationMs: Long,
+            nowElapsedRealtimeMs: Long,
+        ): Long {
+            val safeBase = basePositionMs.coerceAtLeast(0L)
+            val raw = if (isPlaying && lastPositionUpdateTimeMs > 0L) {
+                val elapsed = (nowElapsedRealtimeMs - lastPositionUpdateTimeMs).coerceAtLeast(0L)
+                val safeSpeed = if (playbackSpeed > 0f) playbackSpeed else 1f
+                safeBase + (elapsed * safeSpeed).toLong()
+            } else {
+                safeBase
+            }
+            return if (durationMs > 0L) raw.coerceIn(0L, durationMs) else raw.coerceAtLeast(0L)
+        }
+
         /**
          * Pure helper guaranteeing idle sessions preserve the last played track metadata and source
          * while setting isPlaying = false and hasActiveSession = false.

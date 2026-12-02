@@ -3,8 +3,11 @@ package com.raindroid.app.widget
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.provider.AlarmClock
 import android.provider.CalendarContract
+import android.widget.Toast
 import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.GlanceAppWidgetManager
@@ -34,6 +37,7 @@ object WidgetActionKeys {
     val VOLUME_DIRECTION = ActionParameters.Key<Int>("volume_direction")
     val FOCUS_ACTION = ActionParameters.Key<String>("focus_action")
     val APP_WIDGET_ID = ActionParameters.Key<Int>("app_widget_id")
+    val TILE_ID = ActionParameters.Key<String>("tile_id")
 }
 
 class LaunchAppActionCallback : ActionCallback {
@@ -106,7 +110,7 @@ class MediaTransportActionCallback : ActionCallback {
         val skipOverride = app.container.preferencesRepository.snapshot().mediaSkipIntervalSeconds
         app.container.mediaPlaybackController.sendCommand(cmd, skipOverride)
         RainNotificationListenerService.schedulePostCommandSync(300L)
-        app.container.widgetSyncCoordinator.requestRefresh("media_transport_tap", debounceMs = 0L)
+        app.container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_transport_tap")
     }
 }
 
@@ -146,7 +150,7 @@ class VolumeStepActionCallback : ActionCallback {
         val app = context.applicationContext as? RainDroidApplication ?: return
         app.container.mediaPlaybackController.adjustVolume(direction)
         app.container.systemVolumeObserver.refreshVolume()
-        app.container.widgetSyncCoordinator.requestRefresh("volume_step", debounceMs = 80L)
+        app.container.widgetSyncCoordinator.requestImmediateMediaRefresh("volume_step")
     }
 }
 
@@ -190,7 +194,7 @@ class CycleSleepTimerActionCallback : ActionCallback {
         val app = context.applicationContext as? RainDroidApplication ?: return
         val next = app.container.sleepTimerManager.cyclePreset()
         app.container.preferencesRepository.update { it.copy(sleepTimerEndEpochMs = next.endEpochMs) }
-        app.container.widgetSyncCoordinator.requestRefresh("sleep_timer_cycled", debounceMs = 0L)
+        app.container.widgetSyncCoordinator.requestImmediateMediaRefresh("sleep_timer_cycled")
     }
 }
 
@@ -209,7 +213,73 @@ class SwitchMediaSourceActionCallback : ActionCallback {
             preferred[(idx + 1) % preferred.size]
         }
         app.container.mediaPlaybackController.switchSource(target)
-        app.container.widgetSyncCoordinator.requestRefresh("media_source_switched", debounceMs = 0L)
+        app.container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_source_switched")
+    }
+}
+
+/**
+ * Executes a configured Server / Smart-Home Webhook tile on Dispatchers.IO (6s timeout),
+ * persists the resulting HTTP status badge, shows subtle Toast feedback, and redraws the widget.
+ */
+class TriggerWebhookActionCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val tileId = parameters[WidgetActionKeys.TILE_ID] ?: return
+        val appWidgetId = parameters[WidgetActionKeys.APP_WIDGET_ID]
+            ?: runCatching { GlanceAppWidgetManager(context).getAppWidgetId(glanceId) }
+                .getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+
+        val app = context.applicationContext as? RainDroidApplication ?: return
+        val config = app.container.widgetConfigRepository.getExistingConfig(appWidgetId) ?: return
+        val tile = config.canvasSpec.tiles.firstOrNull { it.id == tileId } ?: return
+        val webhookCfg = TileConfigCodec.decodeWebhook(tile.customConfigJson)
+
+        val result = WebhookHttpExecutor.execute(
+            urlString = webhookCfg.url,
+            method = webhookCfg.httpMethod,
+            authHeaderName = webhookCfg.authHeaderName,
+            authHeaderValue = webhookCfg.authHeaderValue,
+        )
+        val updatedCfg = webhookCfg.copy(
+            lastStatusCode = result.statusCode,
+            lastStatusLabel = result.statusLabel,
+            lastCheckedEpochMs = result.checkedEpochMs,
+        )
+        val updatedSpec = GridLayoutReducer.updateTileCustomConfig(
+            spec = config.canvasSpec,
+            tileId = tileId,
+            customConfigJson = TileConfigCodec.encodeWebhook(updatedCfg),
+        )
+        app.container.widgetConfigRepository.saveConfig(config.copy(canvasSpec = updatedSpec))
+        app.container.widgetSyncCoordinator.requestImmediateWidgetRefresh(appWidgetId, "webhook_triggered")
+
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(
+                context.applicationContext,
+                "${webhookCfg.label.ifBlank { "Webhook" }}: ${result.statusLabel}",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+}
+
+/**
+ * Flips a Stacked Multi-Page Widget Slot to its next module in [GridTileSpec.stackedModules]
+ * without taking extra home-screen space.
+ */
+class CycleStackedTileActionCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val tileId = parameters[WidgetActionKeys.TILE_ID] ?: return
+        val appWidgetId = parameters[WidgetActionKeys.APP_WIDGET_ID]
+            ?: runCatching { GlanceAppWidgetManager(context).getAppWidgetId(glanceId) }
+                .getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+
+        val app = context.applicationContext as? RainDroidApplication ?: return
+        val config = app.container.widgetConfigRepository.getExistingConfig(appWidgetId) ?: return
+        val updatedSpec = GridLayoutReducer.cycleStackedTile(config.canvasSpec, tileId)
+        app.container.widgetConfigRepository.saveConfig(config.copy(canvasSpec = updatedSpec))
+        app.container.widgetSyncCoordinator.requestImmediateWidgetRefresh(appWidgetId, "stacked_tile_cycled")
     }
 }
 

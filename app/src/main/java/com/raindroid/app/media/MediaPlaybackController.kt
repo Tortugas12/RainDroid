@@ -33,6 +33,8 @@ interface MediaSystemBridge {
         return wakeAndPlaySource(known)
     }
 
+    suspend fun startSourceInBackground(source: AudioSource, packageName: String): Boolean = false
+
     suspend fun pauseAllOtherPlayingSources(keepPackage: String)
 
     fun setVolume(volumeLevel: Int)
@@ -44,8 +46,8 @@ interface MediaSystemBridge {
 
 /**
  * Pure media playback state machine enforcing:
- * - SOURCE_SWITCH_GRACE_PERIOD_MS (4000ms) so stale callbacks cannot hijack UI state.
- * - Optimistic Play/Pause updates + 300ms post-command session sync.
+ * - SOURCE_SWITCH_GRACE_PERIOD_MS (15_000ms) so stale callbacks cannot hijack UI state.
+ * - Optimistic Play/Pause updates + 300ms / 900ms post-command session sync.
  * - Last-played state retention across idle sessions & source switching.
  */
 class MediaPlaybackController(
@@ -160,9 +162,21 @@ class MediaPlaybackController(
         return switchToPackage(target.packageName, target)
     }
 
-    suspend fun switchToPackage(packageName: String, sourceHint: AudioSource? = null): Boolean {
+    suspend fun switchToPackage(
+        packageName: String,
+        sourceHint: AudioSource? = null,
+        autoPlay: Boolean = true,
+    ): Boolean {
         val now = clockMs()
         val resolvedSource = sourceHint ?: AudioSource.fromPackageName(packageName)
+
+        // Save outgoing source's state before switching
+        val outgoing = _state.value
+        val outgoingKey = outgoing.sourcePackage.ifBlank { outgoing.source.packageName }
+        if (outgoingKey.isNotBlank() && outgoing.title.isNotBlank()) {
+            perSourceLastTrack[outgoingKey] = outgoing.copy(isPlaying = false, updatedAtEpochMs = now)
+        }
+
         lastSwitchedTargetPackage = packageName
         lastSwitchEpochMs = now
         bridge.pauseAllOtherPlayingSources(keepPackage = packageName)
@@ -178,16 +192,23 @@ class MediaPlaybackController(
             sourcePackage = packageName,
             title = if (_state.value.sourcePackage == packageName) _state.value.title else "",
             artist = if (_state.value.sourcePackage == packageName) _state.value.artist else "",
+            album = if (_state.value.sourcePackage == packageName) _state.value.album else "",
+            durationMs = if (_state.value.sourcePackage == packageName) _state.value.durationMs else 0L,
+            positionMs = if (_state.value.sourcePackage == packageName) _state.value.positionMs else 0L,
             isPlaying = false,
             updatedAtEpochMs = now,
         )
         _state.value = next
         onPersistTrack?.invoke(next, perSourceLastTrack.toMap())
 
-        val woken = if (resolvedSource != AudioSource.GENERIC) {
-            bridge.wakeAndPlaySource(resolvedSource)
+        val woken = if (autoPlay) {
+            if (resolvedSource != AudioSource.GENERIC) {
+                bridge.wakeAndPlaySource(resolvedSource)
+            } else {
+                bridge.wakeAndPlayPackage(packageName)
+            }
         } else {
-            bridge.wakeAndPlayPackage(packageName)
+            bridge.startSourceInBackground(resolvedSource, packageName)
         }
         onPostCommandSync(POST_COMMAND_SYNC_DELAY_MS)
         return woken
@@ -200,7 +221,7 @@ class MediaPlaybackController(
     fun toggleMute() = bridge.toggleMute()
 
     companion object {
-        const val SOURCE_SWITCH_GRACE_PERIOD_MS: Long = 4_000L
+        const val SOURCE_SWITCH_GRACE_PERIOD_MS: Long = 15_000L
         const val POST_COMMAND_SYNC_DELAY_MS: Long = 300L
     }
 }

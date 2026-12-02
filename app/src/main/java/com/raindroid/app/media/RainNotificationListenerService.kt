@@ -2,6 +2,7 @@ package com.raindroid.app.media
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.os.Handler
@@ -9,18 +10,20 @@ import android.os.Looper
 import android.os.PowerManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.core.app.NotificationManagerCompat
 import com.raindroid.app.RainDroidApplication
 
 /**
  * Unified Notification + Media Session listener (declared android:exported="true" in AndroidManifest.xml).
- * Calls refreshActiveSessions() on onNotificationPosted/Removed, external media broadcasts, and
- * schedulePostCommandSync(300L) after widget transport taps so media widgets always stay live.
+ * Supports automatic rebind on startup, 1-tap forceRebind (with 1.5s PackageManager component toggle fallback),
+ * dual 300ms + 900ms post-command session sync with AudioManager.isMusicActive reconciliation, and immediate
+ * un-debounced Glance updates for active media widgets.
  */
 class RainNotificationListenerService : NotificationListenerService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var mediaSessionManager: MediaSessionManager? = null
-    private var volumeObserver: SystemVolumeObserver? = null
+    private var serviceEventObserver: SystemVolumeObserver? = null
 
     @Volatile
     private var isScreenOn: Boolean = true
@@ -32,6 +35,19 @@ class RainNotificationListenerService : NotificationListenerService() {
     private val postCommandSyncRunnable = Runnable {
         refreshActiveSessions()
         syncNotificationsNow()
+        appContainerOrNull()?.let { container ->
+            container.activeMediaSessionRegistry.reconcileAudioManagerTruth()
+            container.widgetSyncCoordinator.requestImmediateMediaRefresh("post_command_sync_300ms")
+        }
+    }
+
+    private val followUpSyncRunnable = Runnable {
+        refreshActiveSessions()
+        syncNotificationsNow()
+        appContainerOrNull()?.let { container ->
+            container.activeMediaSessionRegistry.reconcileAudioManagerTruth()
+            container.widgetSyncCoordinator.requestImmediateMediaRefresh("post_command_sync_900ms")
+        }
     }
 
     private val progressTicker = object : Runnable {
@@ -39,7 +55,7 @@ class RainNotificationListenerService : NotificationListenerService() {
             val container = appContainerOrNull() ?: return
             val track = container.activeMediaSessionRegistry.trackState.value
             if (isScreenOn && track.isPlaying) {
-                container.widgetSyncCoordinator.requestRefresh("media_progress_tick")
+                container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_progress_tick")
                 mainHandler.postDelayed(this, TICK_INTERVAL_MS)
             }
         }
@@ -48,24 +64,27 @@ class RainNotificationListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         activeInstance = this
+        isRebinding = false
         val container = appContainerOrNull() ?: return
         container.activeMediaSessionRegistry.setListenerConnected(true)
 
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         isScreenOn = powerManager?.isInteractive ?: true
 
-        volumeObserver = SystemVolumeObserver(
+        serviceEventObserver = SystemVolumeObserver(
             context = applicationContext,
             onScreenStateChanged = { screenOn ->
                 isScreenOn = screenOn
                 rescheduleTicker()
             },
             onVolumeChanged = {
-                container.widgetSyncCoordinator.requestRefresh("volume_changed")
+                container.systemVolumeObserver.refreshVolume()
+                container.widgetSyncCoordinator.requestImmediateMediaRefresh("volume_changed")
             },
             onExternalMediaBroadcast = {
                 refreshActiveSessions()
                 syncNotificationsNow()
+                container.widgetSyncCoordinator.requestImmediateMediaRefresh("external_media_broadcast")
             },
         ).also { it.start() }
 
@@ -83,6 +102,7 @@ class RainNotificationListenerService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         cleanupListener()
+        requestRebindIfPermitted(applicationContext)
     }
 
     override fun onDestroy() {
@@ -136,9 +156,10 @@ class RainNotificationListenerService : NotificationListenerService() {
         if (activeInstance === this) activeInstance = null
         mainHandler.removeCallbacks(progressTicker)
         mainHandler.removeCallbacks(postCommandSyncRunnable)
+        mainHandler.removeCallbacks(followUpSyncRunnable)
         runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(activeSessionsListener) }
-        volumeObserver?.stop()
-        volumeObserver = null
+        serviceEventObserver?.stop()
+        serviceEventObserver = null
         appContainerOrNull()?.activeMediaSessionRegistry?.release()
     }
 
@@ -146,14 +167,101 @@ class RainNotificationListenerService : NotificationListenerService() {
 
     companion object {
         private const val TICK_INTERVAL_MS = 10_000L
+        private const val FOLLOW_UP_SYNC_DELAY_MS = 900L
+        private const val FORCE_REBIND_FALLBACK_DELAY_MS = 1_500L
 
         @Volatile
         private var activeInstance: RainNotificationListenerService? = null
 
+        @Volatile
+        var isRebinding: Boolean = false
+            private set
+
+        private val companionHandler = Handler(Looper.getMainLooper())
+
+        fun isConnected(): Boolean = activeInstance != null
+
+        fun isPermissionGranted(context: Context): Boolean {
+            return runCatching {
+                NotificationManagerCompat.getEnabledListenerPackages(context.applicationContext)
+                    .contains(context.applicationContext.packageName)
+            }.getOrDefault(false)
+        }
+
+        /**
+         * Requests Android's NotificationManagerService to rebind this listener if permission is granted.
+         */
+        fun requestRebindIfPermitted(context: Context): Boolean {
+            val appCtx = context.applicationContext
+            if (!isPermissionGranted(appCtx)) {
+                isRebinding = false
+                return false
+            }
+            if (activeInstance != null) {
+                isRebinding = false
+                return true
+            }
+            isRebinding = true
+            val component = ComponentName(appCtx, RainNotificationListenerService::class.java)
+            return runCatching {
+                requestRebind(component)
+                true
+            }.getOrDefault(false)
+        }
+
+        /**
+         * Forces an immediate listener rebind. Calls requestRebind(), and if still disconnected after
+         * 1.5s, toggles PackageManager component state DISABLED -> ENABLED to kick NotificationManagerService.
+         */
+        fun forceRebind(context: Context) {
+            val appCtx = context.applicationContext
+            if (!isPermissionGranted(appCtx)) {
+                isRebinding = false
+                return
+            }
+            isRebinding = true
+            val component = ComponentName(appCtx, RainNotificationListenerService::class.java)
+            runCatching { requestRebind(component) }
+
+            companionHandler.postDelayed({
+                if (activeInstance == null && isPermissionGranted(appCtx)) {
+                    runCatching {
+                        val pm = appCtx.packageManager
+                        pm.setComponentEnabledSetting(
+                            component,
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP,
+                        )
+                        pm.setComponentEnabledSetting(
+                            component,
+                            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                            PackageManager.DONT_KILL_APP,
+                        )
+                        requestRebind(component)
+                    }
+                }
+                companionHandler.postDelayed({
+                    if (activeInstance != null) {
+                        isRebinding = false
+                    }
+                }, 1_000L)
+            }, FORCE_REBIND_FALLBACK_DELAY_MS)
+        }
+
+        /**
+         * Schedules a post-command session + notification sync (default 300ms) plus a 900ms follow-up
+         * verification so players finishing STATE_BUFFERING -> STATE_PLAYING update widgets automatically.
+         */
         fun schedulePostCommandSync(delayMs: Long = 300L) {
             val service = activeInstance ?: return
+            val primaryDelay = delayMs.coerceAtLeast(0L)
             service.mainHandler.removeCallbacks(service.postCommandSyncRunnable)
-            service.mainHandler.postDelayed(service.postCommandSyncRunnable, delayMs.coerceAtLeast(0L))
+            service.mainHandler.postDelayed(service.postCommandSyncRunnable, primaryDelay)
+
+            if (primaryDelay < FOLLOW_UP_SYNC_DELAY_MS) {
+                service.mainHandler.removeCallbacks(service.followUpSyncRunnable)
+                service.mainHandler.postDelayed(service.followUpSyncRunnable, FOLLOW_UP_SYNC_DELAY_MS)
+            }
         }
     }
 }

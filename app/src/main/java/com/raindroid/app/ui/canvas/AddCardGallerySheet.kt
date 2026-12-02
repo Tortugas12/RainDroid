@@ -66,9 +66,9 @@ fun AddCardGallerySheet(
                 Text(text = "Card Gallery", style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = if (targetCellHint != null) {
-                        "Place any of 15 built-in cards at column ${targetCellHint.first + 1}, row ${targetCellHint.second + 1}"
+                        "Place any of ${WidgetModuleType.entries.size} built-in cards at column ${targetCellHint.first + 1}, row ${targetCellHint.second + 1}"
                     } else {
-                        "Choose from 15 Rainmeter-grade cards to add to your canvas"
+                        "Choose from ${WidgetModuleType.entries.size} Rainmeter-grade cards to add to your canvas"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -80,7 +80,7 @@ fun AddCardGallerySheet(
                     FilterChip(
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null },
-                        label = { Text(text = "All (15)") },
+                        label = { Text(text = "All (${WidgetModuleType.entries.size})") },
                     )
                 }
                 items(ModuleCategory.entries, key = { it.name }) { cat ->

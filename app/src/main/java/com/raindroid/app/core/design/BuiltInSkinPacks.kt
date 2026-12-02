@@ -368,6 +368,7 @@ object BuiltInSkinPacks {
         customTokens: ThemeTokens = systemDarkTokens,
         albumAccentHex: String? = null,
         albumSurfaceHex: String? = null,
+        wallpaperTokens: ThemeTokens? = null,
     ): ThemeTokens = when (presetId) {
         ThemePresetId.FOLLOW_SYSTEM -> if (isSystemDark) systemDarkTokens else systemLightTokens
         ThemePresetId.OBSIDIAN_HUD -> obsidianHud.themeTokens
@@ -380,13 +381,20 @@ object BuiltInSkinPacks {
             val surfHex = albumSurfaceHex ?: base.surfaceHex
             val surfArgb = ColorMath.parseHex(surfHex, 0xFF0E131B.toInt())
             val inkArgb = ColorMath.ensureReadableText(ColorMath.parseHex(base.onSurfaceHex), surfArgb)
+            val mutedArgb = ColorMath.ensureReadableMutedText(ColorMath.parseHex(base.mutedTextHex), surfArgb)
             base.copy(
                 presetId = ThemePresetId.ALBUM_ADAPTIVE,
                 surfaceHex = surfHex,
                 accentHex = albumAccentHex ?: base.accentHex,
                 onSurfaceHex = ColorMath.toHexRgb(inkArgb),
+                mutedTextHex = ColorMath.toHexRgb(mutedArgb),
                 isDark = ColorMath.relativeLuminance(surfArgb) < 0.35,
             )
+        }
+        ThemePresetId.WALLPAPER_CHAMELEON -> {
+            (wallpaperTokens ?: WallpaperChameleonExtractor.defaultFallbackTokens(isSystemDark))
+                .copy(presetId = ThemePresetId.WALLPAPER_CHAMELEON)
+                .clamped()
         }
         ThemePresetId.CUSTOM -> customTokens.copy(presetId = ThemePresetId.CUSTOM).clamped()
     }

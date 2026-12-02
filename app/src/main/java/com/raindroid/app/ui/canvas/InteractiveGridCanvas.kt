@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.HorizontalAlignChoice
 import com.raindroid.app.core.design.MeterStyle
@@ -427,7 +428,7 @@ private fun DirectManipulationTileBox(
             modifier = cardMod,
         )
 
-        // Home-screen-style draggable edge & corner resize handles on the selected tile
+        // Home-screen-style draggable edge & corner resize handles straddling outer border (zero text clipping)
         if (isSelected) {
             ResizeDragHandle(
                 edge = ResizeEdge.RIGHT,
@@ -438,6 +439,8 @@ private fun DirectManipulationTileBox(
                 accent = accent,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
+                    .offset(x = 6.dp)
+                    .zIndex(3f)
                     .size(28.dp),
                 onGhostChanged = onGhostChanged,
                 onCommitResize = onCommitResize,
@@ -451,6 +454,8 @@ private fun DirectManipulationTileBox(
                 accent = accent,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
+                    .offset(x = (-6).dp)
+                    .zIndex(3f)
                     .size(28.dp),
                 onGhostChanged = onGhostChanged,
                 onCommitResize = onCommitResize,
@@ -464,6 +469,8 @@ private fun DirectManipulationTileBox(
                 accent = accent,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .offset(y = 6.dp)
+                    .zIndex(3f)
                     .size(28.dp),
                 onGhostChanged = onGhostChanged,
                 onCommitResize = onCommitResize,
@@ -477,6 +484,8 @@ private fun DirectManipulationTileBox(
                 accent = accent,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
+                    .offset(x = 6.dp, y = 6.dp)
+                    .zIndex(3f)
                     .size(28.dp),
                 onGhostChanged = onGhostChanged,
                 onCommitResize = onCommitResize,
@@ -859,6 +868,35 @@ private fun LiveTilePreviewContent(
                     maxLines = 1,
                 )
             }
+            WidgetModuleType.WEBHOOK -> {
+                val cfg = TileConfigCodec.decodeWebhook(tile.customConfigJson)
+                Text(
+                    text = cfg.label.ifBlank { "Server Action" },
+                    color = onSurface,
+                    fontFamily = family,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = (12f * scale).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${cfg.httpMethod} · ${cfg.lastStatusLabel}",
+                    color = accent,
+                    fontFamily = family,
+                    fontSize = (10f * scale).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (tile.stackedModules.size > 1) {
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = "Stack ${tile.activeStackIndex + 1}/${tile.stackedModules.size}",
+                color = accent,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }
@@ -959,13 +997,13 @@ fun CanvasMiniaturePreview(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Icon(
-                                        painter = painterResource(moduleIconRes(slot.tile.moduleType)),
+                                        painter = painterResource(moduleIconRes(slot.tile.effectiveModuleType())),
                                         contentDescription = null,
                                         tint = accent,
                                         modifier = Modifier.size(11.dp),
                                     )
                                     Text(
-                                        text = slot.tile.moduleType.label,
+                                        text = slot.tile.effectiveModuleType().label,
                                         color = onSurface,
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Medium,
@@ -1072,4 +1110,5 @@ fun moduleIconRes(type: WidgetModuleType): Int = when (type) {
     WidgetModuleType.FOCUS_TIMER -> RainDroidIcons.SleepTimer
     WidgetModuleType.CUSTOM_BANNER -> RainDroidIcons.SkinPack
     WidgetModuleType.COMMAND_PILL -> RainDroidIcons.Command
+    WidgetModuleType.WEBHOOK -> RainDroidIcons.Webhook
 }

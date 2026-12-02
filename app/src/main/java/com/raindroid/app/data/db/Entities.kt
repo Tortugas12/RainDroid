@@ -139,3 +139,27 @@ data class SavedWidgetDesignEntity(
     val containerSurfaceStyle: String = SurfaceStyle.FROSTED_GLASS.name,
     val updatedAtEpochMs: Long,
 )
+
+@Serializable
+enum class SmartDeckTriggerType(val displayName: String) {
+    MANUAL("Manual"),
+    TIME_WINDOW("Time Window"),
+    BLUETOOTH_AUDIO("Bluetooth Audio"),
+    DESKTOP_MODE("Desktop / External Display"),
+}
+
+@Entity(tableName = "smart_deck_profiles")
+data class SmartDeckProfileEntity(
+    @PrimaryKey val profileId: String,
+    val name: String,
+    val description: String = "",
+    val targetDesignId: String? = null,
+    val themePresetId: String = "FOLLOW_SYSTEM",
+    val triggerType: String = SmartDeckTriggerType.MANUAL.name,
+    val timeStartMinuteOfDay: Int = -1,
+    val timeEndMinuteOfDay: Int = -1,
+    val bluetoothDeviceFilter: String = "",
+    val priority: Int = 0,
+    val enabled: Boolean = true,
+    val updatedAtEpochMs: Long = 0L,
+)

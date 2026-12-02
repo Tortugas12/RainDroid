@@ -1,0 +1,214 @@
+package com.raindroid.app.widget
+
+import com.raindroid.app.core.decks.SmartDeckEngine
+import com.raindroid.app.core.design.BuiltInSkinPacks
+import com.raindroid.app.core.design.BuiltInWidgetTemplates
+import com.raindroid.app.core.design.CardStyleOverride
+import com.raindroid.app.core.design.SurfaceStyle
+import com.raindroid.app.core.design.ThemePresetId
+import com.raindroid.app.core.design.ThemeTokens
+import com.raindroid.app.core.design.WidgetDesignTemplate
+import com.raindroid.app.data.db.SavedWidgetDesignDao
+import com.raindroid.app.data.db.SavedWidgetDesignEntity
+import com.raindroid.app.data.db.SmartDeckProfileEntity
+import com.raindroid.app.data.db.SmartDeckTriggerType
+import com.raindroid.app.data.db.StylePresetDao
+import com.raindroid.app.data.db.StylePresetEntity
+import com.raindroid.app.data.db.WidgetConfigDao
+import com.raindroid.app.data.db.WidgetConfigEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+
+/**
+ * Verifies rev_02 Pinning fidelity, CardStyleOverride.showHeader = false default,
+ * Stacked Multi-Page Widget Slot wrap-around, and Smart Deck trigger evaluation.
+ */
+class PinningAndStackingTest {
+
+    @Test
+    fun cardStyleOverrideShowHeaderDefaultsToFalse() {
+        assertFalse(CardStyleOverride().showHeader)
+        BuiltInSkinPacks.all.forEach { pack ->
+            assertFalse("Skin pack ${pack.id} defaultCardOverride should keep showHeader=false", pack.defaultCardOverride.showHeader)
+        }
+    }
+
+    @Test
+    fun instantiateFromTemplatePreservesExactCanvasSpecAndThemeTokens() {
+        val repo = WidgetConfigRepository(NoOpWidgetConfigDao, NoOpStylePresetDao, NoOpSavedDesignDao)
+        val customTemplate = WidgetDesignTemplate(
+            designId = "design_custom_cyber",
+            name = "My Homelab Cyber HUD",
+            category = "Custom",
+            tagline = "Custom webhook & telemetry layout",
+            archetype = WidgetArchetype.MODULAR_GRID,
+            containerSurfaceStyle = SurfaceStyle.SOLID_CARD,
+            themeTokens = BuiltInSkinPacks.cyberTelemetry.themeTokens.copy(
+                presetId = ThemePresetId.CUSTOM,
+                accentHex = "#F43F5E",
+            ),
+            canvasSpec = GridCanvasSpec(
+                columnsPhone = 4,
+                columnsDesktop = 6,
+                minRows = 2,
+                tiles = listOf(
+                    GridTileSpec("t_hook", WidgetModuleType.WEBHOOK, 0, 0, 2, 1),
+                    GridTileSpec("t_tel", WidgetModuleType.TELEMETRY, 2, 0, 2, 1),
+                    GridTileSpec("t_fld", WidgetModuleType.SMART_FOLDER, 0, 1, 4, 1),
+                ),
+            ),
+            isBuiltIn = false,
+        )
+
+        val instantiated = repo.instantiateFromTemplate(
+            appWidgetId = 42,
+            template = customTemplate,
+            defaultFolderId = "fld_default",
+        )
+
+        assertEquals(42, instantiated.appWidgetId)
+        assertEquals("My Homelab Cyber HUD", instantiated.displayName)
+        assertEquals(WidgetArchetype.MODULAR_GRID, instantiated.archetype)
+        assertEquals(SurfaceStyle.SOLID_CARD, instantiated.containerSurfaceStyle)
+        assertEquals("#F43F5E", instantiated.themeTokens.accentHex)
+        assertEquals(3, instantiated.canvasSpec.tiles.size)
+        assertEquals(WidgetModuleType.WEBHOOK, instantiated.canvasSpec.tiles[0].moduleType)
+        assertEquals("fld_default", instantiated.canvasSpec.tiles[2].folderId)
+
+        // Also verify built-in template preservation
+        val builtIn = repo.instantiateFromTemplate(99, BuiltInWidgetTemplates.cyberSystemMonitor)
+        assertEquals(BuiltInWidgetTemplates.cyberSystemMonitor.canvasSpec, builtIn.canvasSpec)
+        assertEquals(BuiltInWidgetTemplates.cyberSystemMonitor.themeTokens, builtIn.themeTokens)
+    }
+
+    @Test
+    fun cycleStackedTileWrapsAroundAndUpdateStackCapsAt3() {
+        val initialSpec = GridCanvasSpec(
+            tiles = listOf(
+                GridTileSpec(
+                    id = "slot_1",
+                    moduleType = WidgetModuleType.CLOCK,
+                    col = 0,
+                    row = 0,
+                    colSpan = 2,
+                    rowSpan = 1,
+                ),
+            ),
+        )
+
+        val stacked = GridLayoutReducer.updateTileStack(
+            spec = initialSpec,
+            tileId = "slot_1",
+            stackedModules = listOf(
+                WidgetModuleType.CLOCK,
+                WidgetModuleType.WEATHER,
+                WidgetModuleType.WEBHOOK,
+                WidgetModuleType.CALENDAR, // 4th should be capped to max 3
+            ),
+        )
+        val tile0 = stacked.tiles.first()
+        assertEquals(3, tile0.stackedModules.size)
+        assertEquals(0, tile0.activeStackIndex)
+        assertEquals(WidgetModuleType.CLOCK, tile0.effectiveModuleType())
+
+        val step1 = GridLayoutReducer.cycleStackedTile(stacked, "slot_1")
+        assertEquals(1, step1.tiles.first().activeStackIndex)
+        assertEquals(WidgetModuleType.WEATHER, step1.tiles.first().effectiveModuleType())
+
+        val step2 = GridLayoutReducer.cycleStackedTile(step1, "slot_1")
+        assertEquals(2, step2.tiles.first().activeStackIndex)
+        assertEquals(WidgetModuleType.WEBHOOK, step2.tiles.first().effectiveModuleType())
+
+        val step3 = GridLayoutReducer.cycleStackedTile(step2, "slot_1")
+        assertEquals(0, step3.tiles.first().activeStackIndex)
+        assertEquals(WidgetModuleType.CLOCK, step3.tiles.first().effectiveModuleType())
+    }
+
+    @Test
+    fun smartDeckEngineEvaluatesPriorityAndOvernightWindows() {
+        val profiles = listOf(
+            SmartDeckProfileEntity(
+                profileId = "commute",
+                name = "Commute",
+                triggerType = SmartDeckTriggerType.BLUETOOTH_AUDIO.name,
+                priority = 40,
+            ),
+            SmartDeckProfileEntity(
+                profileId = "work",
+                name = "Work",
+                triggerType = SmartDeckTriggerType.DESKTOP_MODE.name,
+                priority = 30,
+            ),
+            SmartDeckProfileEntity(
+                profileId = "night",
+                name = "Night",
+                triggerType = SmartDeckTriggerType.TIME_WINDOW.name,
+                timeStartMinuteOfDay = 22 * 60,
+                timeEndMinuteOfDay = 6 * 60 + 30,
+                priority = 20,
+            ),
+        )
+
+        // Bluetooth takes highest priority when connected
+        assertEquals(
+            "commute",
+            SmartDeckEngine.evaluateMatchingProfile(
+                profiles = profiles,
+                nowMinuteOfDay = 23 * 60,
+                isBluetoothAudioConnected = true,
+                isDesktopOrExternalDisplay = true,
+            )?.profileId,
+        )
+
+        // Overnight window matches both 23:15 and 02:30, but not 14:00
+        assertEquals(
+            "night",
+            SmartDeckEngine.evaluateMatchingProfile(
+                profiles = profiles,
+                nowMinuteOfDay = 2 * 60 + 30,
+                isBluetoothAudioConnected = false,
+                isDesktopOrExternalDisplay = false,
+            )?.profileId,
+        )
+        assertEquals(
+            null,
+            SmartDeckEngine.evaluateMatchingProfile(
+                profiles = profiles,
+                nowMinuteOfDay = 14 * 60,
+                isBluetoothAudioConnected = false,
+                isDesktopOrExternalDisplay = false,
+            ),
+        )
+    }
+
+    private object NoOpWidgetConfigDao : WidgetConfigDao {
+        override fun observeAll(): Flow<List<WidgetConfigEntity>> = flowOf(emptyList())
+        override suspend fun getAll(): List<WidgetConfigEntity> = emptyList()
+        override suspend fun getById(appWidgetId: Int): WidgetConfigEntity? = null
+        override suspend fun upsert(entity: WidgetConfigEntity) = Unit
+        override suspend fun upsertAll(entities: List<WidgetConfigEntity>) = Unit
+        override suspend fun deleteById(appWidgetId: Int) = Unit
+        override suspend fun deleteAll() = Unit
+    }
+
+    private object NoOpStylePresetDao : StylePresetDao {
+        override fun observeAll(): Flow<List<StylePresetEntity>> = flowOf(emptyList())
+        override suspend fun getAll(): List<StylePresetEntity> = emptyList()
+        override suspend fun upsert(preset: StylePresetEntity) = Unit
+        override suspend fun upsertAll(presets: List<StylePresetEntity>) = Unit
+        override suspend fun deleteById(presetId: String) = Unit
+        override suspend fun deleteAll() = Unit
+    }
+
+    private object NoOpSavedDesignDao : SavedWidgetDesignDao {
+        override fun observeAll(): Flow<List<SavedWidgetDesignEntity>> = flowOf(emptyList())
+        override suspend fun getAll(): List<SavedWidgetDesignEntity> = emptyList()
+        override suspend fun getById(designId: String): SavedWidgetDesignEntity? = null
+        override suspend fun upsert(design: SavedWidgetDesignEntity) = Unit
+        override suspend fun upsertAll(designs: List<SavedWidgetDesignEntity>) = Unit
+        override suspend fun deleteById(designId: String) = Unit
+    }
+}

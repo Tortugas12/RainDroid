@@ -21,9 +21,14 @@ class RainDroidApplication : Application() {
         super.onCreate()
         container = AppContainer(this)
 
+        // Start global volume/media observer once for the process lifetime and auto-rebind listener
+        container.systemVolumeObserver.start()
+        com.raindroid.app.media.RainNotificationListenerService.requestRebindIfPermitted(this)
+
         appScope.launch {
             container.appLauncherRepository.ensureStarterFoldersSeeded()
             container.notesRepository.ensureStarterNoteSeeded()
+            container.smartDeckEngine.ensureDefaultProfilesSeeded()
             val prefs = container.preferencesRepository.snapshot()
 
             // Restore persisted last-played media track & cached cover art on app startup
@@ -36,6 +41,7 @@ class RainDroidApplication : Application() {
             container.liveMediaArtworkCache.restoreFromDisk(globalLast?.sourcePackage)
 
             container.activeMediaSessionRegistry.setUserSkipOverrideSeconds(prefs.mediaSkipIntervalSeconds)
+            container.smartDeckEngine.startContextObservers()
             WidgetPeriodicSyncWorker.schedule(this@RainDroidApplication, prefs.periodicSyncIntervalMinutes)
         }
     }
@@ -43,6 +49,7 @@ class RainDroidApplication : Application() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (::container.isInitialized) {
+            container.smartDeckEngine.evaluateNow("configuration_changed")
             container.widgetSyncCoordinator.requestRefresh("configuration_changed", debounceMs = 100L)
         }
     }

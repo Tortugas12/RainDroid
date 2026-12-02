@@ -19,4 +19,16 @@
 
     <string name="widget_fallback_title">RainDroid</string>
     <string name="widget_fallback_subtitle">Tap to refresh widget configuration</string>
+
+    <string name="preview_clock_time">10:42</string>
+    <string name="preview_clock_date">TUE, OCT 14</string>
+    <string name="preview_weather_temp">72°F</string>
+    <string name="preview_weather_desc">Partly Sunny</string>
+    <string name="preview_media_title">Now Playing</string>
+    <string name="preview_media_sub">Spotify · Ready</string>
+    <string name="preview_telemetry_line" formatted="false">BAT 86% · RAM 52% · DSK 64%</string>
+    <string name="preview_folder_title">Quick Deck</string>
+    <string name="preview_folder_sub">Apps &amp; Hidden Widgets</string>
+    <string name="preview_command_hint">Search apps, folders, math…</string>
+    <string name="widget_host_render_error">Unable to render widget view</string>
 </resources>

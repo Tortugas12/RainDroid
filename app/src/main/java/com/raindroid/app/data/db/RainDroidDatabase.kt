@@ -16,8 +16,9 @@ import androidx.sqlite.execSQL
         PinnedNoteEntity::class,
         StylePresetEntity::class,
         SavedWidgetDesignEntity::class,
+        SmartDeckProfileEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class RainDroidDatabase : RoomDatabase() {
@@ -26,6 +27,7 @@ abstract class RainDroidDatabase : RoomDatabase() {
     abstract fun pinnedNoteDao(): PinnedNoteDao
     abstract fun stylePresetDao(): StylePresetDao
     abstract fun savedWidgetDesignDao(): SavedWidgetDesignDao
+    abstract fun smartDeckProfileDao(): SmartDeckProfileDao
 
     companion object {
         private const val DB_NAME = "raindroid_v1.db"
@@ -42,9 +44,31 @@ abstract class RainDroidDatabase : RoomDatabase() {
                 "`updatedAtEpochMs` INTEGER NOT NULL, " +
                 "PRIMARY KEY(`designId`))"
 
+        const val MIGRATION_2_3_SQL =
+            "CREATE TABLE IF NOT EXISTS `smart_deck_profiles` (" +
+                "`profileId` TEXT NOT NULL, " +
+                "`name` TEXT NOT NULL, " +
+                "`description` TEXT NOT NULL, " +
+                "`targetDesignId` TEXT, " +
+                "`themePresetId` TEXT NOT NULL, " +
+                "`triggerType` TEXT NOT NULL, " +
+                "`timeStartMinuteOfDay` INTEGER NOT NULL, " +
+                "`timeEndMinuteOfDay` INTEGER NOT NULL, " +
+                "`bluetoothDeviceFilter` TEXT NOT NULL, " +
+                "`priority` INTEGER NOT NULL, " +
+                "`enabled` INTEGER NOT NULL, " +
+                "`updatedAtEpochMs` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`profileId`))"
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override suspend fun migrate(connection: SQLiteConnection) {
                 connection.execSQL(MIGRATION_1_2_SQL)
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(MIGRATION_2_3_SQL)
             }
         }
 
@@ -53,7 +77,7 @@ abstract class RainDroidDatabase : RoomDatabase() {
                 context = context.applicationContext,
                 name = DB_NAME,
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
         }
     }

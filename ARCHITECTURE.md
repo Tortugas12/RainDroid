@@ -1,105 +1,114 @@
-# RainDroid Architecture & Engineering Invariants
+# RainDroid Architecture & Engineering Invariants (`v2.0.0`)
 
-> Living architectural specification for **RainDroid** (`com.raindroid.app`), an Android 17 (`compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 26`) Rainmeter-inspired widget-first HUD canvas, floating Smart Folder deck, live Media Hub, and device assistant.
+> Living architectural specification for **RainDroid** (`com.raindroid.app`), an Android 17 (`compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 26`) Rainmeter-inspired widget-first HUD canvas, rock-solid live Media Engine, Smart Decks auto-switcher, `AppWidgetHost` Smart Folder deck, Webhook automation dashboard, and Spotlight device assistant.
 
 ---
 
 ## 1. Core Architectural Pillars
 
-1. **Rainmeter-Inspired Skin Engine (`core/design/`)**
-   - Supports five surface styles via `SurfaceStyle` (all UI labels read `.displayName`, never `.name.replace("_", " ")`):
-     - `FRAMELESS`: `0%` fill and `0dp` border with crisp contrast shadows so clocks, gauges, weather, media, and docks float seamlessly over the user's wallpaper.
-     - `FROSTED_GLASS`: Translucent tinted fill (`40%–82%` alpha) with a `1dp` specular rim border.
-     - `SOLID_CARD`: High-legibility opaque or near-opaque card surface.
-     - `GRADIENT`: Two-stop linear gradient container/tile surface.
-     - `IMAGE_BACKDROP`: User-cropped image backdrop with adjustable scrim opacity.
-   - Composable visual meters via `MeterStyle`: `LINEAR_BAR`, `CIRCULAR_GAUGE` (pre-rendered downsampled Glance-safe `Bitmap`), `SEGMENTED_PILL`, and `TEXT_ONLY`.
-   - Every tile on a widget canvas can independently override visual tokens through `CardStyleOverride`.
-   - Ships with 5 curated Rainmeter-inspired starter Skin Packs (`BuiltInSkinPacks`), 6 curated visual widget templates (`BuiltInWidgetTemplates`), and portable single-skin `.rainskin.json` export/import (`BackupSerializerV2`, surfaced cleanly in Settings -> Backup & System).
+1. **WCAG AA Theme & Rainmeter Skin Engine (`core/design/`)**
+   - Five surface styles via `SurfaceStyle` (all UI labels read `.displayName`): `FRAMELESS`, `FROSTED_GLASS`, `SOLID_CARD`, `GRADIENT`, `IMAGE_BACKDROP`.
+   - Nine `ThemePresetId` modes: `FOLLOW_SYSTEM`, `OBSIDIAN_HUD`, `FROSTED_GLASS`, `EDITORIAL_MINIMAL`, `CYBER_TELEMETRY`, `STUDIO_PAPER`, `ALBUM_ADAPTIVE`, `WALLPAPER_CHAMELEON` (`WallpaperChameleonExtractor` using `WallpaperManager.getWallpaperColors(FLAG_SYSTEM)`), and `CUSTOM` (`CustomThemeEditorDialog`).
+   - **WCAG Contrast Contract (`ColorMath.auditThemePalette`)**:
+     - Computes complete Material 3 `ColorScheme` roles including `surfaceContainerLowest`, `surfaceContainerLow`, `surfaceContainer`, `surfaceContainerHigh`, `surfaceContainerHighest`, `primaryContainer`, `onPrimaryContainer`, `secondaryContainer`, and `onSecondaryContainer`.
+     - Enforces `>= 4.5:1` contrast for all primary ink pairs (`onBackground`, `onSurface`, `onPrimary`, `onSecondary`, `onPrimaryContainer`, `onSecondaryContainer`) and `>= 3.5:1` (`>= 3.0:1` minimum) for muted ink (`onSurfaceVariant`).
+     - Every translucent `Surface(color = ...copy(alpha = ...))` explicitly passes `contentColor = MaterialTheme.colorScheme.onSurface` so Material 3's `contentColorFor()` never falls back to `Color.Unspecified`.
+   - **Clean Card Defaults**: `CardStyleOverride.showHeader` defaults to `false` across all cards and built-in skin packs.
 
-2. **True Proportional 2D Grid Engine (`widget/GridGeometryCalculator.kt`)**
-   - Shared geometry engine consumed by both Compose (`InteractiveGridCanvas`, `CanvasMiniaturePreview`) and Jetpack Glance (`RainDroidGlanceWidget`).
-   - Computes exact proportional row heights from the live widget bounds (`LocalSize.current.height`) so **every sibling card in a row has pixel-identical height** (`fillMaxSize()` inside `RainGlanceTileContainer`) and **zero dead space** appears at the bottom when a widget is stretched vertically on the home screen.
-   - Supports arbitrary 2D `rowSpan` / `colSpan` cards via horizontal row bands + stacked column groups while staying strictly within Jetpack Glance's RemoteViews depth limit (`<= 10`).
+2. **True Proportional 2D Grid Engine & Stacked Multi-Page Slots (`widget/`)**
+   - `GridGeometryCalculator` drives both Compose (`InteractiveGridCanvas`, `CanvasMiniaturePreview`) and Jetpack Glance (`RainDroidGlanceWidget`), ensuring pixel-identical sibling heights and zero dead space when widgets stretch vertically.
+   - `InteractiveGridCanvas` offsets edge/corner resize pills outward (`-6.dp` / `+6.dp` with `zIndex(3f)` and `28dp` invisible touch slop) so handles never clip card text.
+   - **Stacked Multi-Page Slots**: `GridTileSpec` supports `stackedModules: List<WidgetModuleType> = emptyList()` (up to 3 cards) and `activeStackIndex: Int = 0` with full backward-compatible JSON decoding for `rev_01` layouts. Glance renders a minimal corner dot-indicator pill wired to `CycleStackedTileActionCallback`.
 
-3. **15-Card Modular Catalog (`WidgetModuleType`)**
-   - Grouped by `ModuleCategory` (`TIME_WEATHER`, `MEDIA_AUDIO`, `PRODUCTIVITY`, `SYSTEM_DOCK`):
-     - *Time & Weather*: `CLOCK`, `ANALOG_CLOCK`, `WEATHER`, `COUNTDOWN`, `FOCUS_TIMER`
-     - *Media & Audio*: `MEDIA`
-     - *Productivity*: `CALENDAR`, `NOTIFICATIONS`, `NOTES`, `CUSTOM_BANNER`
-     - *System & Dock*: `TELEMETRY`, `BATTERY_DETAIL`, `SMART_FOLDER`, `QUICK_DOCK`, `COMMAND_PILL`
-   - Typed per-tile JSON payloads (`CountdownTileConfig`, `CustomBannerTileConfig`) encoded/decoded via `TileConfigCodec`.
+3. **16-Card Modular Catalog (`WidgetModuleType`)**
+   - *Time & Weather*: `CLOCK`, `ANALOG_CLOCK`, `WEATHER`
+   - *Productivity & Planning*: `CALENDAR`, `NOTES`, `COUNTDOWN`, `FOCUS_TIMER`
+   - *Media & Alerts*: `MEDIA`, `NOTIFICATIONS`
+   - *Apps & Navigation*: `SMART_FOLDER`, `QUICK_DOCK`
+   - *Assistant & Automation*: `COMMAND_PILL`, `WEBHOOK`
+   - *System & HUD*: `TELEMETRY`, `BATTERY_DETAIL`, `CUSTOM_BANNER`
+   - Typed per-tile JSON payloads (`CountdownTileConfig`, `CustomBannerTileConfig`, `QuickDockTileConfig`, `MediaTileConfig`, `WebhookTileConfig`) encoded/decoded via `TileConfigCodec`.
 
 4. **Custom Vector Icon Registry (`RainDroidIcons` + `res/drawable/ic_rd_*.xml`)**
-   - All icons across Compose and Jetpack Glance are rendered from `24dp × 24dp`, `1.75dp` stroke custom Android Vector Drawables mapped centrally in `RainDroidIcons.kt`.
-   - **Strict Ban**: Raw Unicode emojis (`⚙`, `📁`, `📂`, `⏮`, `▶`, `⏸`, `⏭`, `☑`, `☐`, `☀`, `🌧`) are banned anywhere in Kotlin UI or Glance widget code.
-
-5. **Play-Store-Grade Direct-Manipulation Canvas Editor & Graphical Widget Browser**
-   - **Widgets Hub (`WidgetsHubScreen`)**: Graphical Visual Widget Browser rendering live `CanvasMiniaturePreview` thumbnails across three sections—**My Custom Widgets**, **Active on Home Screen**, and **Pre-Made Templates**—with `+ New Widget` primary CTA and zero raw `#appWidgetId` or `.rainskin.json` clutter on the landing screen.
-   - **Automatic Placement Picker (`WidgetCanvasActivity`)**: `configuration_optional` is explicitly omitted from all `res/xml/widget_info_*.xml` files (`android:widgetFeatures="reconfigurable"`). Placing any new widget opens the Placement Picker (**My Saved Widgets** | **Pre-Made Templates** | **Start Blank**) with 1-tap `Use Widget` or `Customize`.
-   - **Direct-Manipulation Canvas (`InteractiveGridCanvas` + `AddCardGallerySheet` + `StyleStudioSheet`)**:
-     - Clean `56dp` Top Bar (Back, tappable widget name pill, Wallpaper cycler, Save).
-     - Full-bleed live-data canvas with home-screen-style draggable edge & corner resize handles (`detectDragGestures`), drag-to-move snap ghost with live `colSpan×rowSpan` badge, interactive empty `+` grid cells, and `+ Add Row` / `Trim Row` footer.
-     - Floating contextual toolbar (`Style`, `Edit Data`, `Duplicate`, `Delete`), pinned floating bottom dock (`+ Add Card`, `Widget Skin`, `Grid`, `Save to Library`), 15-card Visual Gallery Sheet, and compact 3-tab inspector (`Surface`, `Type & Meter`, `Card Data`)—zero `Width -/+`, `Height -/+`, or `Row Up/Down` form buttons.
-   - **Shared UI Primitives (`core/ui/`)** & **5-Domain Settings Taxonomy**: Unchanged strict separation across (1) Appearance & Skin Studio, (2) Media & Audio (+ Active Session Inspector), (3) Clock, Weather & Calendar, (4) Notifications & Privacy, (5) Backup, Permissions & System (including JSON v2 full backup & `.rainskin.json` packages).
+   - 61 bespoke `24dp × 24dp`, `1.75dp` stroke Android Vector Drawables (including `ic_rd_webhook.xml`). Zero raw Unicode emojis anywhere in Kotlin UI or Glance code.
 
 ---
 
-## 2. Database Schema (Room 3, `version = 2`)
+## 2. Database Schema (Room 3, `version = 3`)
 
-Room 3 (`RainDroidDatabase`, `version = 2`, `exportSchema = true`) with non-destructive `suspend` `MIGRATION_1_2`:
-- `widget_configs` (`WidgetConfigEntity`): Placed home-screen widget configurations.
-- `saved_widget_designs` (`SavedWidgetDesignEntity`, added in v2): User's reusable custom widget library surfaced in both the Graphical Widget Browser and the Automatic Placement Picker.
-- `style_presets` (`StylePresetEntity`): Custom imported/saved RainSkin presets.
-- `smart_folders` (`SmartFolderEntity`) & `deck_folder_items` (`DeckFolderItemEntity`): Polymorphic Smart Folder schema (`APP`, `SHORTCUT`, `INTERNAL_WIDGET`, and reserved `EXTERNAL_APPWIDGET_HOOK` for Rev 02 `AppWidgetHost`).
-- `pinned_notes` (`PinnedNoteEntity`): Interactive notes & on-widget toggleable checklists.
-
----
-
-## 3. Critical Platform & Safety Invariants
-
-### 3.1 Live Media Engine & Floating Media Hub (`media/` + `ui/popup/MediaHubPopupActivity.kt`)
-- `RainNotificationListenerService` **MUST** declare `android:exported="true"` and `android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"` in `AndroidManifest.xml`.
-- Register `MediaSessionManager.OnActiveSessionsChangedListener` and `MediaController.Callback` explicitly on `Handler(Looper.getMainLooper())`.
-- **Instant Live Sync**:
-  - `onNotificationPosted` / `onNotificationRemoved` and external media broadcasts (`com.android.music.*`, `com.spotify.music.*`) trigger `refreshActiveSessions()`.
-  - `MediaPlaybackController` applies optimistic Play/Pause updates and schedules a `300ms` post-command session re-query (`RainNotificationListenerService.schedulePostCommandSync(300L)`).
-  - Inside `RainDroidGlanceWidget.provideContent`, the widget **MUST** read `WidgetSyncCoordinator.KEY_SYNC_REVISION` from Glance state AND observe `mediaPlaybackController.state.collectAsState()` + `sleepTimerManager.state.collectAsState()` + `preferencesRepository.preferencesFlow.collectAsState()` so track/playback changes recompose and push fresh `RemoteViews` immediately.
-- **Persistent Last-Played State & Disk Artwork Cache**:
-  - `AppPreferencesRepository` persists both the global last-played track (`lastMediaTrackJson`) and per-source last-played tracks (`lastTrackBySourceJson`) via `MediaPersistenceCodec`.
-  - `LiveMediaArtworkCache` persists downsampled album artwork PNGs under `filesDir/media_artwork_cache/` and restores them on cold start and source switch so media widgets never reset to blank after idle or reboot.
-- **Media Card Actions & Floating Media Hub**:
-  - Artwork + Title/Artist tap launches the active/last-played media app via zero-arg `OpenActiveMediaAppActionCallback`.
-  - Source Pill tap opens `MediaHubPopupActivity` (`Theme.RainDroid.TranslucentOverlay`, `excludeFromRecents="true"`, `noHistory="true"`) via zero-arg `OpenMediaHubActionCallback`, presenting Now Playing + scrubbable Seekbar, Installed Media Sources Grid (`InstalledMediaAppScanner`) with live Playing/Paused indicator dots, real-time `STREAM_MUSIC` Volume slider + Mute + Audio Output switcher, Sleep Timer chips, and Skip Interval chips.
-
-### 3.2 Android 17 (`targetSdk = 37`) & Jetpack Glance `1.2.0` Invariants
-- **Zero-Arg `ActionCallback`s**: Every `ActionCallback` subclass (16 total) MUST have a public no-arg constructor and receive parameters solely via `ActionParameters.Key`. ProGuard keep rules protect all `ActionCallback` subclasses.
-- **Bitmap Memory Cap**: Downsample app icons to `<= 96px`, circular arc gauges & analog clock dials to `<= 128px`, and album art / soft backdrops to `<= 192px`. Hoist shared bitmap decodes **before** `provideContent` so `SizeMode.Exact` deduplicates bitmaps across orientations.
-- **Composition Error Fallback**: `RainDroidGlanceWidget.onCompositionError` pushes a zero-bitmap text-only `RemoteViews` fallback so widgets never freeze on "Can't load widget".
-- **Explicit App-Scoped Redraws**: Every `updateAppWidgetState` call MUST be followed by `RainDroidGlanceWidget().update(context, glanceId)` inside `WidgetSyncCoordinator` (application-scoped coroutine, debounced).
-- **No Foreground Services from Broadcasts**: Never call `startForegroundService()` from `AppWidgetProvider` or `ActionCallback`; use `WorkManager` (`WidgetPeriodicSyncWorker`).
-
-### 3.3 Input, Memory & Network Discipline
-- **Keyboard Safety**: Global `Ctrl+K` opens Command Palette and `Esc` dismisses dialogs/overlays. Never bind bare character keys (such as `Key.Slash`) globally where a text input may hold focus.
-- **Single-Pass App Scan**: `AppLauncherRepository.loadInstalledApps()` caches installed packages in memory and passes that set directly to `cleanupUninstalledApps(installedPackages)`—never truncating app lists with `.take(40)`.
-- **Typed Weather Errors**: `WeatherRepository` returns `WeatherResult.Success` or `WeatherResult.Error(reason, cachedFallback)` and never hides errors via `.getOrNull()`.
-- **Adaptive Widget Columns**: Folder and tile grids compute column count dynamically from `LocalSize.current.width`—never hardcoding `chunked(4)`.
+Room 3 (`RainDroidDatabase`, `version = 3`, `exportSchema = true`) with non-destructive `suspend` migrations `MIGRATION_1_2` and `MIGRATION_2_3`:
+- `widget_configs` (`WidgetConfigEntity`): Placed home-screen widget instances.
+- `saved_widget_designs` (`SavedWidgetDesignEntity`, v2): Reusable user custom widget library.
+- `smart_deck_profiles` (`SmartDeckProfileEntity`, v3): Context-aware Smart Deck profiles (`Default`, `Work / Desk`, `Commute / Audio`, `Night / Wind-Down`) with `triggerType`, time windows, Bluetooth device filter, and priority.
+- `style_presets` (`StylePresetEntity`): Saved/imported RainSkin presets.
+- `smart_folders` (`SmartFolderEntity`) & `deck_folder_items` (`DeckFolderItemEntity`): Polymorphic items (`APP`, `SHORTCUT`, `INTERNAL_WIDGET`, `EXTERNAL_APPWIDGET_HOOK`).
+- `pinned_notes` (`PinnedNoteEntity`): Interactive notes & on-widget checklists.
 
 ---
 
-## 4. Banned Anti-Patterns (Enforced by CI & Phase Audits)
+## 3. Rock-Solid Media Engine Architecture (`media/`)
 
-| Anti-Pattern | Enforcement Rule |
+### 3.1 Process-Lifetime Observer & Automatic Listener Rebind
+- `RainDroidApplication.onCreate()` starts `container.systemVolumeObserver.start()` once for the process lifetime (`MediaHubPopupActivity` never stops it; it only calls `refreshVolume()` on open) and invokes `RainNotificationListenerService.requestRebindIfPermitted(this)`.
+- `RainNotificationListenerService.forceRebind(context)` calls `NotificationListenerService.requestRebind()`, and if the listener remains disconnected after `1.5 s`, toggles `PackageManager.setComponentEnabledSetting(DISABLED -> ENABLED, DONT_KILL_APP)` to force Android's `NotificationManagerService` to rebind.
+- `RainNotificationListenerService.schedulePostCommandSync(300L)` schedules both a `300 ms` primary check and a `900 ms` follow-up check that refresh `MediaSessionManager.getActiveSessions()`, refresh notification tokens, run `AudioManager.isMusicActive` truth reconciliation, and call `WidgetSyncCoordinator.requestImmediateMediaRefresh()`.
+
+### 3.2 Non-Destructive `ActiveMediaSessionRegistry`
+- Maintains separate `ConcurrentHashMap` stores (`sessionManagerControllers` and `notificationTokenControllers`) so notification-derived tokens are never wiped when `MediaSessionManager` fires.
+- Registers both `MediaController.Callback` (`onPlaybackStateChanged`, `onMetadataChanged`, `onExtrasChanged`, `onSessionDestroyed`) and `MediaControllerCompat.Callback` (`onShuffleModeChanged`, `onMetadataChanged`, `onPlaybackStateChanged`) **only** when a `sessionToken` is newly observed, and unregisters only when removed from both sources or destroyed.
+- **Active-Playing Promotion & 15 s Switch Grace Period (`selectPrimaryPackage`)**:
+  1. Immediately promotes any non-grace-blocked `STATE_PLAYING` or `STATE_BUFFERING` controller (updating `preferredSourcePackage` and pausing the previous source).
+  2. Otherwise honors `preferredSourcePackage` if present.
+  3. Otherwise selects the most recently updated active controller.
+- Extrapolates live position via `basePosition + ((elapsedRealtime - lastPositionUpdateTime) * playbackSpeed)` clamped to `[0, durationMs]`.
+
+### 3.3 6-Stage Cold-Start Wake & First-Click Command Pipeline (`AndroidMediaSystemBridge`)
+1. **Active Controller Dispatch**: Bitmask-aware `PLAY_PAUSE`/`PLAY`/`PAUSE`/`NEXT`/`PREVIOUS` with `dispatchControllerMediaKey` fallback; `SKIP_FORWARD`/`SKIP_BACKWARD` supporting `adapter.preferNativeSkipAction`, custom `PlaybackState.CustomAction`, `fastForward()`/`rewind()`, live-position `seekTo(pos ± stepMs)`, and media key fallback; `TOGGLE_SHUFFLE`/`TOGGLE_LIKE` with custom action → notification `PendingIntent` → `MediaControllerCompat` (`withCompatReady` 150 ms guard).
+2. **Stage 1 — `MediaBrowser` Session Token Direct Dispatch**: Queries `android.media.browse.MediaBrowserService`, connects, creates & registers `MediaController(appCtx, browser.sessionToken)` inside `onConnected()`, dispatches the command immediately, and keeps the browser connected for `2500 ms` before disconnecting.
+3. **Stage 2 — `MediaSessionService` Bind Wake**: Queries `androidx.media3.session.MediaSessionService` and `android.media.MediaSession2Service`, binds with `BIND_AUTO_CREATE`, waits briefly for session registration, dispatches the command, and unbinds after `2500 ms`.
+4. **Stage 3 — Targeted `ACTION_MEDIA_BUTTON` Broadcast**: Queries declared broadcast receivers for `pkg` and sends `ACTION_DOWN` + `ACTION_UP` `KeyEvent` directly to each receiver `ComponentName`.
+5. **Stage 4 — Global `AudioManager.dispatchMediaKeyEvent`**: Used only when no specific package is targeted or Stages 1–3 found no service/receiver.
+6. **Stage 5 — Silent Verification & Un-Debounced Glance Redraw**: Triggers `300 ms` + `900 ms` post-command sync and `WidgetSyncCoordinator.requestImmediateMediaRefresh()` bypassing debounce for all widgets containing a `MEDIA` tile.
+
+### 3.4 Manual Media Source Manager (`InstalledMediaAppScanner`)
+- Enforces a strict non-media/system denylist (`com.android.bluetooth`, `com.google.android.googlequicksearchbox`, `com.google.android.apps.translate`, `com.cxinventor.file.explorer`, TikTok, system packages) unless on the curated 25-app media allowlist or explicitly pinned by the user (`pinnedMediaPackages`), while honoring `hiddenMediaPackages` and user ordering.
+
+---
+
+## 4. Exact Pinning, Smart Decks, `AppWidgetHost` & Webhooks
+
+### 4.1 Exact `designId` Widget Pinning & Native Previews
+- `requestPinRainDroidWidget(context, archetype, designId)` persists `pendingPinDesignId` + `pendingPinTimestampMs` to DataStore and passes an explicit `PendingIntent` (`FLAG_UPDATE_CURRENT | FLAG_MUTABLE`) targeting exported=`false` `PinWidgetConfirmedReceiver`.
+- `PinWidgetConfirmedReceiver` resolves the `SavedWidgetDesignEntity` or `BuiltInWidgetTemplates` entry, instantiates it into Room for the new `appWidgetId`, clears `pendingPinDesignId`, and refreshes immediately.
+- Launchers that omit `successCallback` are handled seamlessly by a 30-second `pendingPinDesignId` fallback inside `BaseRainDroidWidgetReceiver.onUpdate` and `RainDroidGlanceWidget.provideGlance`.
+- All four `res/xml/widget_info_*.xml` files wire static dark-glass `android:previewLayout` XML previews (`widget_preview_*.xml`).
+
+### 4.2 Smart Decks Engine (`core/decks/SmartDeckEngine.kt`)
+- Evaluates profiles by descending `priority` against three live context triggers:
+  - **Bluetooth Audio**: `AudioManager.registerAudioDeviceCallback` (A2DP / BLE headset / BLE speaker / SCO) with optional device-name substring filter.
+  - **Desktop / External Display Mode**: `DisplayManager` external displays, `UI_MODE_TYPE_DESK`, or `smallestScreenWidthDp >= 840`.
+  - **Time Window**: Minute-of-day matching including overnight windows (e.g., `22:00 → 06:30`), checked in `WidgetPeriodicSyncWorker` and on app/config changes.
+
+### 4.3 3rd-Party `AppWidgetHost` Lifecycle (`ThirdPartyWidgetHostManager`)
+- Uses dedicated `AppWidgetHost(applicationContext, 0x5241494E)`.
+- `DeckPopupActivity.onStart()` invokes `startListening()` and `onStop()` invokes `stopListening()`.
+- `FoldersVaultScreen` orchestrates `allocateAppWidgetId()` → `ACTION_APPWIDGET_PICK` → `ACTION_APPWIDGET_BIND` (if needed) → provider `ACTION_APPWIDGET_CONFIGURE` (if declared) → persists `ExternalAppWidgetPayload` (`DeckItemType.EXTERNAL_APPWIDGET_HOOK`).
+- `ExternalAppWidgetHostPanel` renders live `AppWidgetHostView` via `AndroidView` with `updateAppWidgetSize(...)` and provides a clean Remove / Rebind fallback if the provider app is uninstalled.
+
+### 4.4 Webhook Execution Model (`WebhookHttpExecutor` + `TriggerWebhookActionCallback`)
+- Executes `GET` or `POST` requests via `HttpURLConnection` on `Dispatchers.IO` with a `6,000 ms` connect/read timeout and optional locally-stored auth header (masked via `PasswordVisualTransformation` in UI).
+- Persists `lastStatusCode`, `lastStatusLabel`, and `lastCheckedEpochMs` into the tile's `customConfigJson`, shows Toast feedback, and refreshes the Glance widget immediately.
+- `WidgetPeriodicSyncWorker` periodically GET-pings any configured `pingUrl` to keep server health indicators fresh.
+
+---
+
+## 5. Verification Gates & Banned Anti-Patterns
+
+| Gate / Anti-Pattern | Verification Rule |
 | :--- | :--- |
-| Raw Unicode emojis in Kotlin code | `grep -rn '[⚙📁📂⏮▶⏸⏭☑☐☀🌧]' app/src/main/java/` -> 0 matches |
-| Non-exported `NotificationListenerService` | `android:exported="true"` required in `AndroidManifest.xml` |
-| `configuration_optional` in widget XML | `grep -rn 'configuration_optional' app/src/main/res/xml/` -> 0 matches |
-| Form resize buttons in Canvas Editor | `grep -rn 'Width -\|Width +\|Height -\|Height +\|Row Up\|Row Down' .../ui/canvas/` -> 0 matches |
-| Raw `.name.replace("_"` enum labels in UI | `grep -rn '\.name\.replace("_"' app/src/main/java/com/raindroid/app/ui/` -> 0 matches |
-| `startForegroundService` inside `widget/` | `grep -rn 'startForegroundService' .../widget/` -> 0 matches |
-| Silent weather failures via `getOrNull()` | `grep -rn 'getOrNull()' .../WeatherRepository.kt` -> 0 matches |
-| Hardcoded `chunked(4)` in widget grids | `grep -rn 'chunked(4)' .../widget/` -> 0 matches |
-| Bare `Key.Slash` global interception | 0 matches in `MainActivity.kt` |
-| Truncated `.take(40)` app lists | 0 matches in `ui/` |
-| Raw `#appWidgetId` leaks in UI titles | 0 matches in `WidgetsHubScreen.kt` & `WidgetCanvasActivity.kt` |
-| `ActionCallback` with constructor args | All `ActionCallback` implementations have public zero-arg constructors |
+| Zero `TODO`/`FIXME`/stubs | `grep -rn "TODO\|FIXME\|placeholder" app/src/main/java/` → 0 matches |
+| Explicit `contentColor` on translucent Surfaces | Every `surface.copy(alpha = ...)` in `ui/popup/` & `ui/command/` & `ui/canvas/` passes `contentColor = MaterialTheme.colorScheme.onSurface` |
+| WCAG AA contrast across all presets | `ThemeContrastAuditTest` (`>= 4.5:1` primary, `>= 3.0:1` muted across all `ThemePresetId` & skin packs) |
+| Zero raw Unicode emojis | 0 matches across `app/src/main/java/` |
+| Zero `configuration_optional` in widget XML | 0 matches in `res/xml/` |
+| Strict Gradle build & Lint | `./gradlew testDebugUnitTest lintDebug assembleDebug` → 0 errors, 0 warnings (`warningsAsErrors = true`) |

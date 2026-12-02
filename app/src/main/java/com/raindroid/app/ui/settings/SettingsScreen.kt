@@ -276,20 +276,34 @@ private fun AppearanceSkinSettings(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isDark = androidx.compose.foundation.isSystemInDarkTheme()
+    var showCustomThemeStudio by remember { mutableStateOf(false) }
 
     RainSectionHeader(
         title = "Theme Presets & Surface Engine",
-        subtitle = "Global appearance and Rainmeter frameless HUD defaults",
+        subtitle = "Global appearance, Wallpaper Chameleon, Custom Color Studio & Rainmeter HUD defaults",
     )
 
     RainCard(surfaceStyle = SurfaceStyle.SOLID_CARD) {
-        Text(text = "Theme Preset", style = MaterialTheme.typography.titleSmall)
-        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = "Theme Preset", style = MaterialTheme.typography.titleSmall)
+            TextButton(onClick = { showCustomThemeStudio = true }) {
+                Text(text = "Edit Colors")
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ThemePresetId.entries.forEach { preset ->
                 FilterChip(
                     selected = prefs.themePresetId == preset,
                     onClick = {
+                        if (preset == ThemePresetId.CUSTOM) {
+                            showCustomThemeStudio = true
+                        }
                         scope.launch {
                             container.preferencesRepository.update { it.copy(themePresetId = preset) }
                             container.widgetSyncCoordinator.requestRefresh("settings_theme_preset")
@@ -371,25 +385,76 @@ private fun AppearanceSkinSettings(
         )
 
         Spacer(modifier = Modifier.height(10.dp))
-        Button(
-            onClick = {
-                scope.launch {
-                    val resolved = BuiltInSkinPacks.resolveTokens(
-                        presetId = prefs.themePresetId,
-                        isSystemDark = true,
-                        customTokens = prefs.customThemeTokens,
-                    )
-                    container.widgetConfigRepository.applyThemeToAllWidgets(
-                        tokens = resolved,
-                        surfaceStyle = prefs.globalSurfaceStyle,
-                    )
-                    container.widgetSyncCoordinator.requestRefresh("apply_theme_all", debounceMs = 0L)
-                    Toast.makeText(context, "Applied theme to all placed widgets", Toast.LENGTH_SHORT).show()
-                }
-            },
-        ) {
-            Text(text = "Apply Theme to All Widgets")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    scope.launch {
+                        val wallpaperTokens = if (prefs.themePresetId == ThemePresetId.WALLPAPER_CHAMELEON) {
+                            com.raindroid.app.core.design.WallpaperChameleonExtractor.extractTokens(context, isDark)
+                        } else {
+                            null
+                        }
+                        val resolved = BuiltInSkinPacks.resolveTokens(
+                            presetId = prefs.themePresetId,
+                            isSystemDark = isDark,
+                            customTokens = prefs.customThemeTokens,
+                            wallpaperTokens = wallpaperTokens,
+                        )
+                        container.widgetConfigRepository.applyThemeToAllWidgets(
+                            tokens = resolved,
+                            surfaceStyle = prefs.globalSurfaceStyle,
+                        )
+                        container.widgetSyncCoordinator.requestRefresh("apply_theme_all", debounceMs = 0L)
+                        Toast.makeText(context, "Applied theme to all placed widgets", Toast.LENGTH_SHORT).show()
+                    }
+                },
+            ) {
+                Text(text = "Apply Theme to All Widgets")
+            }
+            OutlinedButton(onClick = { showCustomThemeStudio = true }) {
+                Text(text = "Color Studio")
+            }
         }
+    }
+
+    if (showCustomThemeStudio) {
+        val currentSeed = remember(prefs.themePresetId, prefs.customThemeTokens, isDark) {
+            val wp = if (prefs.themePresetId == ThemePresetId.WALLPAPER_CHAMELEON) {
+                com.raindroid.app.core.design.WallpaperChameleonExtractor.extractTokens(context, isDark)
+            } else {
+                null
+            }
+            BuiltInSkinPacks.resolveTokens(
+                presetId = prefs.themePresetId,
+                isSystemDark = isDark,
+                customTokens = prefs.customThemeTokens,
+                wallpaperTokens = wp,
+            )
+        }
+        com.raindroid.app.ui.canvas.CustomThemeEditorDialog(
+            initialTokens = currentSeed,
+            onDismiss = { showCustomThemeStudio = false },
+            onSave = { customTokens, presetName ->
+                scope.launch {
+                    container.preferencesRepository.update { cur ->
+                        cur.copy(
+                            themePresetId = ThemePresetId.CUSTOM,
+                            customThemeTokens = customTokens,
+                        )
+                    }
+                    if (!presetName.isNullOrBlank()) {
+                        container.widgetConfigRepository.saveCustomPreset(
+                            name = presetName,
+                            tokens = customTokens,
+                            surfaceStyle = prefs.globalSurfaceStyle,
+                        )
+                    }
+                    container.widgetSyncCoordinator.requestRefresh("custom_theme_saved", debounceMs = 0L)
+                    Toast.makeText(context, "Saved Custom Theme", Toast.LENGTH_SHORT).show()
+                }
+                showCustomThemeStudio = false
+            },
+        )
     }
 }
 
@@ -402,15 +467,52 @@ private fun MediaAudioSettings(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val diagnostic by container.activeMediaSessionRegistry.diagnosticState.collectAsState()
+    var showManageSources by remember { mutableStateOf(false) }
+
+    val activeSessionStates = remember(diagnostic) {
+        container.activeMediaSessionRegistry.getActiveSessionStates()
+    }
+    val managedSources = remember(
+        prefs.customMediaPackages,
+        prefs.pinnedMediaPackages,
+        prefs.hiddenMediaPackages,
+        activeSessionStates,
+    ) {
+        com.raindroid.app.media.InstalledMediaAppScanner.scanInstalled(
+            context = context,
+            customPackages = prefs.customMediaPackages,
+            activePackages = activeSessionStates.keys,
+            pinnedPackages = prefs.pinnedMediaPackages,
+            hiddenPackages = prefs.hiddenMediaPackages,
+        )
+    }
 
     RainSectionHeader(
         title = "Media Controls & Audio Sources",
-        subtitle = "Source adapters, skip intervals, capability toggles, and live session diagnostics",
+        subtitle = "Manual source manager, listener health, skip intervals, and live session diagnostics",
     )
 
+    // Listener Health & 1-Tap Reconnect Card
     RainCard(surfaceStyle = SurfaceStyle.SOLID_CARD) {
-        Text(text = "Preferred Audio Sources", style = MaterialTheme.typography.titleSmall)
+        Text(text = "Media Session Listener Health", style = MaterialTheme.typography.titleSmall)
+        Spacer(modifier = Modifier.height(6.dp))
+        com.raindroid.app.ui.popup.ListenerHealthStatusRow(listenerConnected = diagnostic.listenerConnected)
+    }
+
+    RainCard(surfaceStyle = SurfaceStyle.SOLID_CARD) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = "Media Hub Sources (${managedSources.size})", style = MaterialTheme.typography.titleSmall)
+            OutlinedButton(onClick = { showManageSources = true }) {
+                Text(text = "Edit Sources")
+            }
+        }
         Spacer(modifier = Modifier.height(8.dp))
+        Text(text = "Preferred Quick-Cycle Sources", style = MaterialTheme.typography.labelLarge)
+        Spacer(modifier = Modifier.height(6.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             AudioSource.entries.filter { it != AudioSource.GENERIC }.forEach { source ->
                 val selected = source.name in prefs.preferredMediaSources
@@ -441,7 +543,7 @@ private fun MediaAudioSettings(
                         scope.launch {
                             container.preferencesRepository.update { it.copy(mediaSkipIntervalSeconds = sec) }
                             container.activeMediaSessionRegistry.setUserSkipOverrideSeconds(sec)
-                            container.widgetSyncCoordinator.requestRefresh("media_skip_interval")
+                            container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_skip_interval")
                         }
                     },
                     label = { Text(text = label) },
@@ -457,7 +559,7 @@ private fun MediaAudioSettings(
             onCheckedChange = { checked ->
                 scope.launch {
                     container.preferencesRepository.update { it.copy(enableMediaShuffle = checked) }
-                    container.widgetSyncCoordinator.requestRefresh("media_shuffle_toggle")
+                    container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_shuffle_toggle")
                 }
             },
         )
@@ -468,9 +570,18 @@ private fun MediaAudioSettings(
             onCheckedChange = { checked ->
                 scope.launch {
                     container.preferencesRepository.update { it.copy(enableMediaLike = checked) }
-                    container.widgetSyncCoordinator.requestRefresh("media_like_toggle")
+                    container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_like_toggle")
                 }
             },
+        )
+    }
+
+    if (showManageSources) {
+        com.raindroid.app.ui.popup.MediaSourceManagerDialog(
+            container = container,
+            prefs = prefs,
+            currentSources = managedSources,
+            onDismiss = { showManageSources = false },
         )
     }
 

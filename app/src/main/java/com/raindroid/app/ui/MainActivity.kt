@@ -74,13 +74,21 @@ class MainActivity : ComponentActivity() {
             val prefs by container.preferencesRepository.preferencesFlow.collectAsState(initial = AppPreferencesSnapshot())
             val isSystemDark = isSystemInDarkTheme()
             val artworkColors = remember { container.liveMediaArtworkCache.currentColors() }
-            val tokens = remember(prefs.themePresetId, prefs.customThemeTokens, isSystemDark, artworkColors) {
+            val wallpaperTokens = remember(prefs.themePresetId, isSystemDark) {
+                if (prefs.themePresetId == com.raindroid.app.core.design.ThemePresetId.WALLPAPER_CHAMELEON) {
+                    com.raindroid.app.core.design.WallpaperChameleonExtractor.extractTokens(this, isSystemDark)
+                } else {
+                    null
+                }
+            }
+            val tokens = remember(prefs.themePresetId, prefs.customThemeTokens, isSystemDark, artworkColors, wallpaperTokens) {
                 BuiltInSkinPacks.resolveTokens(
                     presetId = prefs.themePresetId,
                     isSystemDark = isSystemDark,
                     customTokens = prefs.customThemeTokens,
                     albumAccentHex = artworkColors?.accentHex,
                     albumSurfaceHex = artworkColors?.dominantHex,
+                    wallpaperTokens = wallpaperTokens,
                 )
             }
 

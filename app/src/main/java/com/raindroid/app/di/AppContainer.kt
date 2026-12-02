@@ -1,6 +1,7 @@
 package com.raindroid.app.di
 
 import android.content.Context
+import com.raindroid.app.core.decks.SmartDeckEngine
 import com.raindroid.app.data.db.RainDroidDatabase
 import com.raindroid.app.data.prefs.AppPreferencesRepository
 import com.raindroid.app.data.repo.AppLauncherRepository
@@ -18,6 +19,7 @@ import com.raindroid.app.media.MediaSourceAdapterRegistry
 import com.raindroid.app.media.RainNotificationListenerService
 import com.raindroid.app.media.SleepTimerManager
 import com.raindroid.app.media.SystemVolumeObserver
+import com.raindroid.app.ui.popup.ThirdPartyWidgetHostManager
 import com.raindroid.app.widget.WidgetConfigRepository
 import com.raindroid.app.widget.WidgetSyncCoordinator
 import kotlinx.coroutines.CoroutineScope
@@ -40,7 +42,20 @@ class AppContainer(context: Context) {
         stylePresetDao = database.stylePresetDao(),
         savedWidgetDesignDao = database.savedWidgetDesignDao(),
     )
-    val widgetSyncCoordinator: WidgetSyncCoordinator = WidgetSyncCoordinator(appContext)
+    val widgetSyncCoordinator: WidgetSyncCoordinator = WidgetSyncCoordinator(
+        context = appContext,
+        widgetConfigRepository = widgetConfigRepository,
+    )
+
+    val smartDeckEngine: SmartDeckEngine = SmartDeckEngine(
+        context = appContext,
+        profileDao = database.smartDeckProfileDao(),
+        preferencesRepository = preferencesRepository,
+        widgetConfigRepository = widgetConfigRepository,
+        widgetSyncCoordinator = widgetSyncCoordinator,
+    )
+
+    val thirdPartyWidgetHostManager: ThirdPartyWidgetHostManager = ThirdPartyWidgetHostManager(appContext)
 
     val appLauncherRepository: AppLauncherRepository = AppLauncherRepository(
         context = appContext,
@@ -84,7 +99,7 @@ class AppContainer(context: Context) {
         }
         activeMediaSessionRegistry.setOnStateChangedListener { trackState ->
             mediaPlaybackController.onExternalTrackState(trackState)
-            widgetSyncCoordinator.requestRefresh("media_state_changed", debounceMs = 80L)
+            widgetSyncCoordinator.requestImmediateMediaRefresh("media_state_changed")
         }
         notificationSummaryRepository.setOnUpdatedCallback {
             widgetSyncCoordinator.requestRefresh("notifications_changed")

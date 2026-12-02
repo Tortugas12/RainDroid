@@ -116,6 +116,7 @@ private fun CommandPaletteScreen(
         val folders = container.appLauncherRepository.getFolders()
         val allItems = container.appLauncherRepository.getAllItems()
         val notes = container.notesRepository.getAll()
+        val deckProfiles = container.smartDeckEngine.getAllProfiles()
         val shortcuts = allItems
             .filter { it.itemType == DeckItemType.SHORTCUT.name }
             .mapNotNull { item ->
@@ -127,6 +128,7 @@ private fun CommandPaletteScreen(
             folders = folders.map { it.folderId to it.name },
             notes = notes.map { Triple(it.id, it.title, it.body) },
             shortcuts = shortcuts,
+            deckProfiles = deckProfiles.map { Triple(it.profileId, it.name, it.description) },
         )
     }
 
@@ -176,6 +178,13 @@ private fun CommandPaletteScreen(
                 container.appLauncherRepository.launchShortcut(item.uriOrIntent)
                 onDismiss()
             }
+            is CommandResultItem.SwitchDeckProfile -> {
+                scope.launch {
+                    container.smartDeckEngine.activateProfile(item.profileId, reason = "command_palette")
+                    Toast.makeText(context, "Switched to ${item.title.removePrefix("Switch Deck: ")}", Toast.LENGTH_SHORT).show()
+                    onDismiss()
+                }
+            }
         }
     }
 
@@ -224,6 +233,7 @@ private fun CommandPaletteScreen(
                 ),
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
             shadowElevation = 20.dp,
         ) {
@@ -234,7 +244,7 @@ private fun CommandPaletteScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focusRequester),
-                    placeholder = { Text(text = "Search apps, folders, notes, or calculate…") },
+                    placeholder = { Text(text = "Search apps, folders, decks, notes, or calculate…") },
                     leadingIcon = {
                         Icon(
                             painter = painterResource(RainDroidIcons.Command),
@@ -265,7 +275,7 @@ private fun CommandPaletteScreen(
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            text = "=24*7 or 72f to c · note: buy milk · todo: eggs, coffee",
+                            text = "=24*7 or 72f to c · note: buy milk · todo: eggs, coffee · deck work",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -286,6 +296,7 @@ private fun CommandPaletteScreen(
                                 is CommandResultItem.OpenFolder -> RainDroidIcons.Folder
                                 is CommandResultItem.OpenNote -> RainDroidIcons.Note
                                 is CommandResultItem.OpenShortcut -> RainDroidIcons.Shortcut
+                                is CommandResultItem.SwitchDeckProfile -> RainDroidIcons.SkinPack
                             }
                             Row(
                                 modifier = Modifier

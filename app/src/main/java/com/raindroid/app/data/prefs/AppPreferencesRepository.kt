@@ -42,6 +42,8 @@ data class AppPreferencesSnapshot(
     // Domain 2: Media & Audio
     val preferredMediaSources: List<String> = listOf("SPOTIFY", "YOUTUBE_MUSIC", "AUDIBLE", "YOUTUBE"),
     val customMediaPackages: Set<String> = emptySet(),
+    val pinnedMediaPackages: List<String> = emptyList(),
+    val hiddenMediaPackages: Set<String> = emptySet(),
     val mediaSkipIntervalSeconds: Int = 0, // 0 = Per-App default
     val enableMediaShuffle: Boolean = true,
     val enableMediaLike: Boolean = true,
@@ -73,10 +75,14 @@ data class AppPreferencesSnapshot(
     val notificationFilterMode: NotificationFilterMode = NotificationFilterMode.ALLOW_ALL_EXCEPT_BLOCKED,
     val notificationFilterPackages: Set<String> = emptySet(),
 
-    // Domain 5: Backup, Permissions & System
+    // Domain 5: Backup, Permissions, Pinning & Smart Decks
     val periodicSyncIntervalMinutes: Int = 30,
     val lastPeriodicSyncEpochMs: Long = 0L,
     val onboardingCompleted: Boolean = false,
+    val pendingPinDesignId: String = "",
+    val pendingPinTimestampMs: Long = 0L,
+    val activeSmartDeckProfileId: String = "default",
+    val smartDecksAutoSwitchEnabled: Boolean = false,
 )
 
 /**
@@ -118,6 +124,8 @@ class AppPreferencesRepository(
 
         val PREFERRED_MEDIA_SOURCES = stringPreferencesKey("preferred_media_sources")
         val CUSTOM_MEDIA_PACKAGES = stringSetPreferencesKey("custom_media_packages")
+        val PINNED_MEDIA_PACKAGES = stringPreferencesKey("pinned_media_packages")
+        val HIDDEN_MEDIA_PACKAGES = stringSetPreferencesKey("hidden_media_packages")
         val MEDIA_SKIP_INTERVAL = intPreferencesKey("media_skip_interval")
         val ENABLE_SHUFFLE = booleanPreferencesKey("enable_shuffle")
         val ENABLE_LIKE = booleanPreferencesKey("enable_like")
@@ -149,6 +157,10 @@ class AppPreferencesRepository(
         val PERIODIC_SYNC_MIN = intPreferencesKey("periodic_sync_min")
         val LAST_PERIODIC_SYNC = longPreferencesKey("last_periodic_sync")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val PENDING_PIN_DESIGN_ID = stringPreferencesKey("pending_pin_design_id")
+        val PENDING_PIN_TIMESTAMP_MS = longPreferencesKey("pending_pin_timestamp_ms")
+        val ACTIVE_SMART_DECK_PROFILE_ID = stringPreferencesKey("active_smart_deck_profile_id")
+        val SMART_DECKS_AUTO_SWITCH = booleanPreferencesKey("smart_decks_auto_switch")
     }
 
     val preferencesFlow: Flow<AppPreferencesSnapshot> = dataStore.data.map { prefs ->
@@ -177,6 +189,24 @@ class AppPreferencesRepository(
         }
     }
 
+    suspend fun setPendingPinDesign(designId: String, timestampMs: Long = System.currentTimeMillis()) {
+        update { cur ->
+            cur.copy(
+                pendingPinDesignId = designId,
+                pendingPinTimestampMs = timestampMs,
+            )
+        }
+    }
+
+    suspend fun clearPendingPinDesign() {
+        update { cur ->
+            cur.copy(
+                pendingPinDesignId = "",
+                pendingPinTimestampMs = 0L,
+            )
+        }
+    }
+
     suspend fun restoreFromSnapshot(snapshot: AppPreferencesSnapshot) {
         dataStore.edit { prefs ->
             encode(prefs, snapshot)
@@ -197,6 +227,10 @@ class AppPreferencesRepository(
             ?.split(",")
             ?.filter { it.isNotBlank() }
             ?: listOf("SPOTIFY", "YOUTUBE_MUSIC", "AUDIBLE", "YOUTUBE")
+        val pinnedMedia = prefs[Keys.PINNED_MEDIA_PACKAGES]
+            ?.split(",")
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
         val filterMode = prefs[Keys.NOTIF_FILTER_MODE]
             ?.let { runCatching { NotificationFilterMode.valueOf(it) }.getOrNull() }
             ?: NotificationFilterMode.ALLOW_ALL_EXCEPT_BLOCKED
@@ -208,6 +242,8 @@ class AppPreferencesRepository(
             activeSkinPackId = prefs[Keys.ACTIVE_SKIN_PACK] ?: BuiltInSkinPacks.frostedGlassDeck.id,
             preferredMediaSources = mediaSources,
             customMediaPackages = prefs[Keys.CUSTOM_MEDIA_PACKAGES] ?: emptySet(),
+            pinnedMediaPackages = pinnedMedia,
+            hiddenMediaPackages = prefs[Keys.HIDDEN_MEDIA_PACKAGES] ?: emptySet(),
             mediaSkipIntervalSeconds = prefs[Keys.MEDIA_SKIP_INTERVAL] ?: 0,
             enableMediaShuffle = prefs[Keys.ENABLE_SHUFFLE] ?: true,
             enableMediaLike = prefs[Keys.ENABLE_LIKE] ?: true,
@@ -236,6 +272,10 @@ class AppPreferencesRepository(
             periodicSyncIntervalMinutes = prefs[Keys.PERIODIC_SYNC_MIN] ?: 30,
             lastPeriodicSyncEpochMs = prefs[Keys.LAST_PERIODIC_SYNC] ?: 0L,
             onboardingCompleted = prefs[Keys.ONBOARDING_DONE] ?: false,
+            pendingPinDesignId = prefs[Keys.PENDING_PIN_DESIGN_ID] ?: "",
+            pendingPinTimestampMs = prefs[Keys.PENDING_PIN_TIMESTAMP_MS] ?: 0L,
+            activeSmartDeckProfileId = prefs[Keys.ACTIVE_SMART_DECK_PROFILE_ID] ?: "default",
+            smartDecksAutoSwitchEnabled = prefs[Keys.SMART_DECKS_AUTO_SWITCH] ?: false,
         )
     }
 
@@ -249,6 +289,8 @@ class AppPreferencesRepository(
         prefs[Keys.ACTIVE_SKIN_PACK] = s.activeSkinPackId
         prefs[Keys.PREFERRED_MEDIA_SOURCES] = s.preferredMediaSources.joinToString(",")
         prefs[Keys.CUSTOM_MEDIA_PACKAGES] = s.customMediaPackages
+        prefs[Keys.PINNED_MEDIA_PACKAGES] = s.pinnedMediaPackages.joinToString(",")
+        prefs[Keys.HIDDEN_MEDIA_PACKAGES] = s.hiddenMediaPackages
         prefs[Keys.MEDIA_SKIP_INTERVAL] = s.mediaSkipIntervalSeconds
         prefs[Keys.ENABLE_SHUFFLE] = s.enableMediaShuffle
         prefs[Keys.ENABLE_LIKE] = s.enableMediaLike
@@ -277,5 +319,9 @@ class AppPreferencesRepository(
         prefs[Keys.PERIODIC_SYNC_MIN] = s.periodicSyncIntervalMinutes
         prefs[Keys.LAST_PERIODIC_SYNC] = s.lastPeriodicSyncEpochMs
         prefs[Keys.ONBOARDING_DONE] = s.onboardingCompleted
+        prefs[Keys.PENDING_PIN_DESIGN_ID] = s.pendingPinDesignId
+        prefs[Keys.PENDING_PIN_TIMESTAMP_MS] = s.pendingPinTimestampMs
+        prefs[Keys.ACTIVE_SMART_DECK_PROFILE_ID] = s.activeSmartDeckProfileId
+        prefs[Keys.SMART_DECKS_AUTO_SWITCH] = s.smartDecksAutoSwitchEnabled
     }
 }

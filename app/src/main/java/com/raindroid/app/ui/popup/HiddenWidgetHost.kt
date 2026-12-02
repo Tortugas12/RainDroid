@@ -73,6 +73,104 @@ fun HiddenWidgetHostPanel(
     }
 }
 
+/**
+ * Renders a live 3rd-party Android AppWidgetHostView inside a Smart Folder deck popup via AndroidView
+ * with proper updateAppWidgetSize bounds and a clean Remove / Rebind fallback if the provider app
+ * was uninstalled.
+ */
+@Composable
+fun ExternalAppWidgetHostPanel(
+    itemId: String,
+    label: String,
+    hostWidgetId: Int,
+    container: AppContainer,
+    onRebind: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val providerInfo = remember(hostWidgetId) {
+        container.thirdPartyWidgetHostManager.getAppWidgetInfo(hostWidgetId)
+    }
+
+    RainCard(
+        modifier = modifier.fillMaxWidth(),
+        surfaceStyle = SurfaceStyle.SOLID_CARD,
+        contentPadding = 10.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label.ifBlank { "3rd-Party Widget" },
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onRemove) {
+                Text(text = "Remove")
+            }
+        }
+
+        if (providerInfo == null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "This 3rd-party widget is unavailable or its app was uninstalled.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onRebind) {
+                    Text(text = "Rebind in Folder")
+                }
+                TextButton(onClick = onRemove) {
+                    Text(text = "Remove Slot")
+                }
+            }
+        } else {
+            Spacer(modifier = Modifier.height(6.dp))
+            val targetHeightDp = providerInfo.minHeight.coerceIn(140, 320)
+            androidx.compose.ui.viewinterop.AndroidView(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(targetHeightDp.dp),
+                factory = { ctx ->
+                    val hostView = container.thirdPartyWidgetHostManager.createHostView(
+                        hostContext = ctx,
+                        appWidgetId = hostWidgetId,
+                        info = providerInfo,
+                    )
+                    if (hostView != null) {
+                        hostView.layoutParams = android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        val widthDp = 320
+                        val heightDp = targetHeightDp
+                        @Suppress("DEPRECATION")
+                        hostView.updateAppWidgetSize(
+                            android.os.Bundle(),
+                            widthDp,
+                            heightDp,
+                            widthDp,
+                            heightDp,
+                        )
+                        hostView
+                    } else {
+                        android.widget.TextView(ctx).apply {
+                            setText(com.raindroid.app.R.string.widget_host_render_error)
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HiddenMediaPlayerPanel(

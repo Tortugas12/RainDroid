@@ -140,3 +140,24 @@ interface SavedWidgetDesignDao {
     @Query("DELETE FROM saved_widget_designs WHERE designId = :designId")
     suspend fun deleteById(designId: String)
 }
+
+@Dao
+interface SmartDeckProfileDao {
+    @Query("SELECT * FROM smart_deck_profiles ORDER BY priority DESC, name ASC")
+    fun observeAll(): Flow<List<SmartDeckProfileEntity>>
+
+    @Query("SELECT * FROM smart_deck_profiles ORDER BY priority DESC, name ASC")
+    suspend fun getAll(): List<SmartDeckProfileEntity>
+
+    @Query("SELECT * FROM smart_deck_profiles WHERE profileId = :profileId LIMIT 1")
+    suspend fun getById(profileId: String): SmartDeckProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(profile: SmartDeckProfileEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(profiles: List<SmartDeckProfileEntity>)
+
+    @Query("DELETE FROM smart_deck_profiles WHERE profileId = :profileId")
+    suspend fun deleteById(profileId: String)
+}

@@ -98,6 +98,10 @@ fun WidgetsHubScreen(
     val savedDesigns = remember(rawSavedDesigns) {
         rawSavedDesigns.map { container.widgetConfigRepository.decodeSavedDesign(it) }
     }
+    val smartDeckProfiles by container.smartDeckEngine.profilesFlow.collectAsState(initial = emptyList())
+    val prefs by container.preferencesRepository.preferencesFlow.collectAsState(
+        initial = com.raindroid.app.data.prefs.AppPreferencesSnapshot(),
+    )
 
     var showNewWidgetDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<DecodedWidgetConfig?>(null) }
@@ -127,6 +131,7 @@ fun WidgetsHubScreen(
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        contentColor = MaterialTheme.colorScheme.primary,
                     ) {
                         Icon(
                             painter = painterResource(RainDroidIcons.Logo),
@@ -184,6 +189,29 @@ fun WidgetsHubScreen(
                     detail = pinFeedback.orEmpty(),
                     actionLabel = "Dismiss",
                     onAction = { pinFeedback = null },
+                )
+            }
+        }
+
+        // Smart Decks — Context-Aware Auto-Switching Profiles Card (Phase 3.2)
+        if (smartDeckProfiles.isNotEmpty()) {
+            item(span = { GridItemSpan(columns) }) {
+                SmartDecksHubCard(
+                    profiles = smartDeckProfiles,
+                    activeProfileId = prefs.activeSmartDeckProfileId,
+                    autoSwitchEnabled = prefs.smartDecksAutoSwitchEnabled,
+                    onToggleAutoSwitch = { enabled ->
+                        scope.launch {
+                            container.preferencesRepository.update { it.copy(smartDecksAutoSwitchEnabled = enabled) }
+                            if (enabled) container.smartDeckEngine.evaluateNow("user_toggled_auto")
+                        }
+                    },
+                    onSelectProfile = { profile ->
+                        scope.launch {
+                            container.smartDeckEngine.activateProfile(profile.profileId, reason = "widgets_hub")
+                            Toast.makeText(context, "Activated ${profile.name} deck", Toast.LENGTH_SHORT).show()
+                        }
+                    },
                 )
             }
         }
@@ -264,7 +292,10 @@ fun WidgetsHubScreen(
                         )
                     },
                     onSecondary = {
-                        pinFeedback = requestPinRainDroidWidget(context, design.archetype)
+                        scope.launch {
+                            container.preferencesRepository.setPendingPinDesign(design.designId)
+                            pinFeedback = requestPinRainDroidWidget(context, design.archetype, design.designId)
+                        }
                     },
                     onDelete = {
                         scope.launch {
@@ -342,7 +373,10 @@ fun WidgetsHubScreen(
                     )
                 },
                 onSecondary = {
-                    pinFeedback = requestPinRainDroidWidget(context, template.archetype)
+                    scope.launch {
+                        container.preferencesRepository.setPendingPinDesign(template.designId)
+                        pinFeedback = requestPinRainDroidWidget(context, template.archetype, template.designId)
+                    }
                 },
                 onDelete = null,
             )
@@ -667,7 +701,74 @@ private fun NewWidgetDialog(
     )
 }
 
-fun requestPinRainDroidWidget(context: Context, archetype: WidgetArchetype): String {
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SmartDecksHubCard(
+    profiles: List<com.raindroid.app.data.db.SmartDeckProfileEntity>,
+    activeProfileId: String,
+    autoSwitchEnabled: Boolean,
+    onToggleAutoSwitch: (Boolean) -> Unit,
+    onSelectProfile: (com.raindroid.app.data.db.SmartDeckProfileEntity) -> Unit,
+) {
+    RainCard(
+        modifier = Modifier.fillMaxWidth(),
+        surfaceStyle = SurfaceStyle.SOLID_CARD,
+        contentPadding = 14.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "Smart Decks", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = if (autoSwitchEnabled) {
+                        "Auto-switching by Time, Bluetooth Audio & External Display"
+                    } else {
+                        "Tap a deck profile to switch themes & widgets instantly"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Auto",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                androidx.compose.material3.Switch(
+                    checked = autoSwitchEnabled,
+                    onCheckedChange = onToggleAutoSwitch,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            profiles.forEach { profile ->
+                androidx.compose.material3.FilterChip(
+                    selected = profile.profileId == activeProfileId,
+                    onClick = { onSelectProfile(profile) },
+                    label = { Text(text = profile.name) },
+                )
+            }
+        }
+    }
+}
+
+fun requestPinRainDroidWidget(
+    context: Context,
+    archetype: WidgetArchetype,
+    designId: String? = null,
+): String {
     val manager = AppWidgetManager.getInstance(context)
     val receiverClass = when (archetype) {
         WidgetArchetype.FULL_DECK -> FullDeckReceiver::class.java
@@ -677,7 +778,20 @@ fun requestPinRainDroidWidget(context: Context, archetype: WidgetArchetype): Str
     }
     return if (manager.isRequestPinAppWidgetSupported) {
         val provider = ComponentName(context, receiverClass)
-        val ok = manager.requestPinAppWidget(provider, null, null)
+        val callbackIntent = android.content.Intent(context, com.raindroid.app.widget.PinWidgetConfirmedReceiver::class.java).apply {
+            if (!designId.isNullOrBlank()) {
+                putExtra(com.raindroid.app.widget.PinWidgetConfirmedReceiver.EXTRA_DESIGN_ID, designId)
+            }
+            putExtra(com.raindroid.app.widget.PinWidgetConfirmedReceiver.EXTRA_ARCHETYPE, archetype.name)
+        }
+        val requestCode = (designId?.hashCode() ?: archetype.ordinal) and 0x7FFFFFFF
+        val callbackPendingIntent = android.app.PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            callbackIntent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE,
+        )
+        val ok = manager.requestPinAppWidget(provider, null, callbackPendingIntent)
         if (ok) {
             "Requested home screen pin for ${archetype.defaultDisplayName}."
         } else {

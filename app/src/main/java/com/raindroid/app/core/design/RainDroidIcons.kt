@@ -78,6 +78,7 @@ object RainDroidIcons {
     @DrawableRes val Copy: Int = R.drawable.ic_rd_copy
     @DrawableRes val Info: Int = R.drawable.ic_rd_info
     @DrawableRes val Warning: Int = R.drawable.ic_rd_warning
+    @DrawableRes val Webhook: Int = R.drawable.ic_rd_webhook
 
     val folderIconChoices: List<Pair<String, Int>> = listOf(
         "folder" to Folder,
@@ -114,6 +115,7 @@ object RainDroidIcons {
         "ram" -> Ram
         "note" -> Note
         "gear" -> Gear
+        "webhook" -> Webhook
         else -> Folder
     }
 

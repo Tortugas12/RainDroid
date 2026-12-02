@@ -20,11 +20,12 @@ enum class ModuleCategory(val displayName: String) {
     PRODUCTIVITY("Productivity & Planning"),
     MEDIA_ALERTS("Media & Alerts"),
     APPS_NAV("Apps & Navigation"),
+    ASSISTANT_AUTOMATION("Assistant & Automation"),
     SYSTEM_HUD("System & HUD"),
 }
 
 /**
- * 15 Rainmeter-grade built-in widget cards browsable in the Visual Card Gallery.
+ * 16 Rainmeter-grade built-in widget cards browsable in the Visual Card Gallery.
  */
 @Serializable
 enum class WidgetModuleType(
@@ -48,7 +49,8 @@ enum class WidgetModuleType(
 
     SMART_FOLDER("Smart Folder", "Compact tile launching translucent app & widget decks", ModuleCategory.APPS_NAV, 2, 1),
     QUICK_DOCK("Quick Dock", "One-tap row of favorite apps & custom web links", ModuleCategory.APPS_NAV, 4, 1),
-    COMMAND_PILL("Command Bar", "Instant Spotlight launcher for apps, math & notes", ModuleCategory.APPS_NAV, 4, 1),
+    COMMAND_PILL("Command Bar", "Instant Spotlight launcher for apps, math & notes", ModuleCategory.ASSISTANT_AUTOMATION, 4, 1),
+    WEBHOOK("Webhook / Server", "Trigger Home Assistant, Unraid, or REST webhooks with live health status", ModuleCategory.ASSISTANT_AUTOMATION, 2, 1),
 
     TELEMETRY("System Telemetry", "Battery, RAM & Storage meters (bars, rings, pills)", ModuleCategory.SYSTEM_HUD, 4, 1),
     BATTERY_DETAIL("Battery Ring", "Focused circular battery gauge with charging status", ModuleCategory.SYSTEM_HUD, 2, 1),
@@ -78,6 +80,19 @@ data class MediaTileConfig(
     val showBlurredArtworkBackdrop: Boolean = false,
 )
 
+@Serializable
+data class WebhookTileConfig(
+    val label: String = "Server Action",
+    val url: String = "",
+    val httpMethod: String = "POST",
+    val authHeaderName: String = "",
+    val authHeaderValue: String = "",
+    val pingUrl: String = "",
+    val lastStatusCode: Int = 0,
+    val lastStatusLabel: String = "Ready",
+    val lastCheckedEpochMs: Long = 0L,
+)
+
 object TileConfigCodec {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -104,6 +119,12 @@ object TileConfigCodec {
             ?: MediaTileConfig()
 
     fun encodeMedia(cfg: MediaTileConfig): String = json.encodeToString(cfg)
+
+    fun decodeWebhook(raw: String?): WebhookTileConfig =
+        raw?.let { runCatching { json.decodeFromString<WebhookTileConfig>(it) }.getOrNull() }
+            ?: WebhookTileConfig()
+
+    fun encodeWebhook(cfg: WebhookTileConfig): String = json.encodeToString(cfg)
 }
 
 @Serializable
@@ -118,7 +139,18 @@ data class GridTileSpec(
     val noteIds: List<String> = emptyList(),
     val styleOverride: CardStyleOverride? = null,
     val customConfigJson: String? = null,
-)
+    val stackedModules: List<WidgetModuleType> = emptyList(),
+    val activeStackIndex: Int = 0,
+) {
+    fun effectiveStack(): List<WidgetModuleType> =
+        if (stackedModules.size > 1) stackedModules.take(3) else listOf(moduleType)
+
+    fun effectiveModuleType(): WidgetModuleType {
+        val stack = effectiveStack()
+        val safeIdx = ((activeStackIndex % stack.size) + stack.size) % stack.size
+        return stack[safeIdx]
+    }
+}
 
 @Serializable
 data class GridCanvasSpec(
@@ -346,6 +378,50 @@ object GridLayoutReducer {
                     tile.copy(
                         customConfigJson = customConfigJson,
                         folderId = if (updateFolderId) folderId else tile.folderId,
+                    )
+                } else {
+                    tile
+                }
+            },
+        )
+    }
+
+    /**
+     * Cycles the active stacked page index on a multi-page widget slot with clean wrap-around.
+     */
+    fun cycleStackedTile(
+        spec: GridCanvasSpec,
+        tileId: String,
+    ): GridCanvasSpec {
+        return spec.copy(
+            tiles = spec.tiles.map { tile ->
+                if (tile.id == tileId && tile.stackedModules.size > 1) {
+                    val nextIdx = (tile.activeStackIndex + 1) % tile.stackedModules.size
+                    tile.copy(activeStackIndex = nextIdx)
+                } else {
+                    tile
+                }
+            },
+        )
+    }
+
+    /**
+     * Updates the list of stacked modules (max 3) on a grid slot while keeping [GridTileSpec.moduleType]
+     * anchored at index 0.
+     */
+    fun updateTileStack(
+        spec: GridCanvasSpec,
+        tileId: String,
+        stackedModules: List<WidgetModuleType>,
+    ): GridCanvasSpec {
+        return spec.copy(
+            tiles = spec.tiles.map { tile ->
+                if (tile.id == tileId) {
+                    val normalized = stackedModules.distinct().take(3)
+                    val safeStack = if (normalized.size <= 1) emptyList() else normalized
+                    tile.copy(
+                        stackedModules = safeStack,
+                        activeStackIndex = if (safeStack.isEmpty()) 0 else tile.activeStackIndex.coerceIn(0, safeStack.lastIndex),
                     )
                 } else {
                     tile

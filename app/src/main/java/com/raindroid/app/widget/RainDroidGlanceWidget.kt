@@ -127,28 +127,34 @@ class RainDroidGlanceWidget(
         val prefs = container.preferencesRepository.snapshot()
         val foldersRaw = container.appLauncherRepository.getFolders()
         val activePack = BuiltInSkinPacks.byId(prefs.activeSkinPackId) ?: BuiltInSkinPacks.frostedGlassDeck
-        val rawConfig = container.widgetConfigRepository.getOrCreateConfig(
-            appWidgetId = appWidgetId,
-            archetype = defaultArchetype,
-            skinPack = activePack,
-            defaultFolderId = foldersRaw.firstOrNull()?.folderId,
-        )
+        val rawConfig = PinWidgetConfirmedReceiver.tryApplyPendingPinDesign(app, appWidgetId)
+            ?: container.widgetConfigRepository.getOrCreateConfig(
+                appWidgetId = appWidgetId,
+                archetype = defaultArchetype,
+                skinPack = activePack,
+                defaultFolderId = foldersRaw.firstOrNull()?.folderId,
+            )
 
         val isNightMode = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         val artworkColors = container.liveMediaArtworkCache.currentColors()
-        val effectiveTokens = if (rawConfig.themeTokens.presetId == ThemePresetId.FOLLOW_SYSTEM ||
-            rawConfig.themeTokens.presetId == ThemePresetId.ALBUM_ADAPTIVE
-        ) {
-            BuiltInSkinPacks.resolveTokens(
+        val effectiveTokens = when (rawConfig.themeTokens.presetId) {
+            ThemePresetId.FOLLOW_SYSTEM,
+            ThemePresetId.ALBUM_ADAPTIVE,
+            -> BuiltInSkinPacks.resolveTokens(
                 presetId = rawConfig.themeTokens.presetId,
                 isSystemDark = isNightMode,
                 customTokens = rawConfig.themeTokens,
                 albumAccentHex = artworkColors?.accentHex,
                 albumSurfaceHex = artworkColors?.dominantHex,
             )
-        } else {
-            rawConfig.themeTokens
+            ThemePresetId.WALLPAPER_CHAMELEON -> BuiltInSkinPacks.resolveTokens(
+                presetId = ThemePresetId.WALLPAPER_CHAMELEON,
+                isSystemDark = isNightMode,
+                customTokens = rawConfig.themeTokens,
+                wallpaperTokens = com.raindroid.app.core.design.WallpaperChameleonExtractor.extractTokens(context, isNightMode),
+            )
+            else -> rawConfig.themeTokens
         }
         val config = rawConfig.copy(themeTokens = effectiveTokens)
 
@@ -182,7 +188,7 @@ class RainDroidGlanceWidget(
         val itemsByFolder = allItems.groupBy { it.folderId }
         val folderDisplays = LinkedHashMap<String, GlanceFolderDisplay>()
         val packagesToLoadIcons = LinkedHashSet<String>()
-        val hasQuickDock = config.canvasSpec.tiles.any { it.moduleType == WidgetModuleType.QUICK_DOCK }
+        val hasQuickDock = config.canvasSpec.tiles.any { it.effectiveModuleType() == WidgetModuleType.QUICK_DOCK }
 
         foldersRaw.forEach { folder ->
             val mode = runCatching { FolderPresentationMode.valueOf(folder.presentationMode) }
@@ -224,7 +230,7 @@ class RainDroidGlanceWidget(
         val textArgb = ColorMath.parseHex(config.themeTokens.onSurfaceHex, 0xFFF8FAFC.toInt())
 
         val needsCircularGauges = config.canvasSpec.tiles.any { tile ->
-            tile.moduleType == WidgetModuleType.TELEMETRY &&
+            tile.effectiveModuleType() == WidgetModuleType.TELEMETRY &&
                 (tile.styleOverride?.meterStyle ?: config.themeTokens.meterStyle) == MeterStyle.CIRCULAR_GAUGE
         }
         val gauges = if (needsCircularGauges) {
@@ -238,7 +244,7 @@ class RainDroidGlanceWidget(
             null
         }
 
-        val needsBatteryDetail = config.canvasSpec.tiles.any { it.moduleType == WidgetModuleType.BATTERY_DETAIL }
+        val needsBatteryDetail = config.canvasSpec.tiles.any { it.effectiveModuleType() == WidgetModuleType.BATTERY_DETAIL }
         val batteryDetailRing = if (needsBatteryDetail) {
             WidgetBitmapMemory.renderCircularArcGaugeBitmap(
                 percent = telemetry.batteryPercent,
@@ -251,7 +257,7 @@ class RainDroidGlanceWidget(
             null
         }
 
-        val needsAnalogClock = config.canvasSpec.tiles.any { it.moduleType == WidgetModuleType.ANALOG_CLOCK }
+        val needsAnalogClock = config.canvasSpec.tiles.any { it.effectiveModuleType() == WidgetModuleType.ANALOG_CLOCK }
         val analogDial = if (needsAnalogClock) {
             WidgetBitmapMemory.renderAnalogClockBitmap(
                 now = LocalDateTime.now(),
@@ -263,7 +269,7 @@ class RainDroidGlanceWidget(
         }
 
         val needsBlurredBackdrop = config.canvasSpec.tiles.any { tile ->
-            tile.moduleType == WidgetModuleType.MEDIA &&
+            tile.effectiveModuleType() == WidgetModuleType.MEDIA &&
                 TileConfigCodec.decodeMedia(tile.customConfigJson).showBlurredArtworkBackdrop
         }
         val initialArt = container.liveMediaArtworkCache.currentBitmap()
@@ -524,125 +530,183 @@ private fun RenderGlanceTile(
     expandedFolderId: String?,
     modifier: GlanceModifier = GlanceModifier,
 ) {
-    when (tile.moduleType) {
-        WidgetModuleType.CLOCK -> ClockGlanceTile(
-            appearance = appearance,
-            use24Hour = snapshot.preferences.use24HourClock,
-            clockStyle = snapshot.preferences.clockStyle,
-            locale = snapshot.locale,
-            modifier = modifier,
-        )
-        WidgetModuleType.ANALOG_CLOCK -> AnalogClockGlanceTile(
-            appearance = appearance,
-            dialBitmap = snapshot.bitmaps.analogClockDial,
-            locale = snapshot.locale,
-            modifier = modifier,
-        )
-        WidgetModuleType.WEATHER -> WeatherGlanceTile(
-            appearance = appearance,
-            snapshot = snapshot.weather,
-            useCelsius = snapshot.preferences.weatherUseCelsius,
-            lastError = snapshot.preferences.weatherLastError,
-            locale = snapshot.locale,
-            modifier = modifier,
-        )
-        WidgetModuleType.CALENDAR -> CalendarGlanceTile(
-            appearance = appearance,
-            events = snapshot.calendarEvents,
-            hasPermission = snapshot.hasCalendarPermission,
-            use24Hour = snapshot.preferences.use24HourClock,
-            locale = snapshot.locale,
-            modifier = modifier,
-        )
-        WidgetModuleType.MEDIA -> {
-            val mediaCfg = TileConfigCodec.decodeMedia(tile.customConfigJson)
-            MediaGlanceTile(
+    val activeModule = tile.effectiveModuleType()
+    val isStacked = tile.stackedModules.size > 1
+    val innerMod = if (isStacked) GlanceModifier.fillMaxSize() else modifier
+
+    val tileBody: @Composable (GlanceModifier) -> Unit = { mod ->
+        when (activeModule) {
+            WidgetModuleType.CLOCK -> ClockGlanceTile(
                 appearance = appearance,
-                track = snapshot.mediaTrack,
-                artworkBitmap = snapshot.bitmaps.albumArt,
-                blurredBackdropBitmap = if (mediaCfg.showBlurredArtworkBackdrop) snapshot.bitmaps.blurredAlbumBackdrop else null,
-                sleepTimer = snapshot.sleepTimer,
-                enableShuffle = snapshot.preferences.enableMediaShuffle,
-                enableLike = snapshot.preferences.enableMediaLike,
-                appWidgetId = snapshot.config.appWidgetId,
-                isWideOrTall = tile.colSpan >= 3 || tile.rowSpan >= 2,
-                modifier = modifier,
+                use24Hour = snapshot.preferences.use24HourClock,
+                clockStyle = snapshot.preferences.clockStyle,
+                locale = snapshot.locale,
+                modifier = mod,
             )
-        }
-        WidgetModuleType.NOTIFICATIONS -> NotificationsGlanceTile(
-            appearance = appearance,
-            notifications = snapshot.notifications,
-            listenerConnected = snapshot.notificationListenerConnected,
-            modifier = modifier,
-        )
-        WidgetModuleType.NOTES -> {
-            val filtered = if (tile.noteIds.isNotEmpty()) {
-                snapshot.notes.filter { it.id in tile.noteIds }
-            } else {
-                snapshot.notes
+            WidgetModuleType.ANALOG_CLOCK -> AnalogClockGlanceTile(
+                appearance = appearance,
+                dialBitmap = snapshot.bitmaps.analogClockDial,
+                locale = snapshot.locale,
+                modifier = mod,
+            )
+            WidgetModuleType.WEATHER -> WeatherGlanceTile(
+                appearance = appearance,
+                snapshot = snapshot.weather,
+                useCelsius = snapshot.preferences.weatherUseCelsius,
+                lastError = snapshot.preferences.weatherLastError,
+                locale = snapshot.locale,
+                modifier = mod,
+            )
+            WidgetModuleType.CALENDAR -> CalendarGlanceTile(
+                appearance = appearance,
+                events = snapshot.calendarEvents,
+                hasPermission = snapshot.hasCalendarPermission,
+                use24Hour = snapshot.preferences.use24HourClock,
+                locale = snapshot.locale,
+                modifier = mod,
+            )
+            WidgetModuleType.MEDIA -> {
+                val mediaCfg = TileConfigCodec.decodeMedia(tile.customConfigJson)
+                MediaGlanceTile(
+                    appearance = appearance,
+                    track = snapshot.mediaTrack,
+                    artworkBitmap = snapshot.bitmaps.albumArt,
+                    blurredBackdropBitmap = if (mediaCfg.showBlurredArtworkBackdrop) snapshot.bitmaps.blurredAlbumBackdrop else null,
+                    sleepTimer = snapshot.sleepTimer,
+                    enableShuffle = snapshot.preferences.enableMediaShuffle,
+                    enableLike = snapshot.preferences.enableMediaLike,
+                    appWidgetId = snapshot.config.appWidgetId,
+                    isWideOrTall = tile.colSpan >= 3 || tile.rowSpan >= 2,
+                    modifier = mod,
+                )
             }
-            NotesGlanceTile(
+            WidgetModuleType.NOTIFICATIONS -> NotificationsGlanceTile(
                 appearance = appearance,
-                notes = filtered,
-                modifier = modifier,
+                notifications = snapshot.notifications,
+                listenerConnected = snapshot.notificationListenerConnected,
+                modifier = mod,
             )
-        }
-        WidgetModuleType.COUNTDOWN -> CountdownGlanceTile(
-            appearance = appearance,
-            config = TileConfigCodec.decodeCountdown(tile.customConfigJson),
-            modifier = modifier,
-        )
-        WidgetModuleType.FOCUS_TIMER -> FocusTimerGlanceTile(
-            appearance = appearance,
-            timer = snapshot.focusTimer,
-            modifier = modifier,
-        )
-        WidgetModuleType.SMART_FOLDER -> {
-            val folder = tile.folderId?.let { snapshot.folders[it] } ?: snapshot.folders.values.firstOrNull()
-            FolderGlanceTile(
+            WidgetModuleType.NOTES -> {
+                val filtered = if (tile.noteIds.isNotEmpty()) {
+                    snapshot.notes.filter { it.id in tile.noteIds }
+                } else {
+                    snapshot.notes
+                }
+                NotesGlanceTile(
+                    appearance = appearance,
+                    notes = filtered,
+                    modifier = mod,
+                )
+            }
+            WidgetModuleType.COUNTDOWN -> CountdownGlanceTile(
                 appearance = appearance,
-                folder = folder,
+                config = TileConfigCodec.decodeCountdown(tile.customConfigJson),
+                modifier = mod,
+            )
+            WidgetModuleType.FOCUS_TIMER -> FocusTimerGlanceTile(
+                appearance = appearance,
+                timer = snapshot.focusTimer,
+                modifier = mod,
+            )
+            WidgetModuleType.SMART_FOLDER -> {
+                val folder = tile.folderId?.let { snapshot.folders[it] } ?: snapshot.folders.values.firstOrNull()
+                FolderGlanceTile(
+                    appearance = appearance,
+                    folder = folder,
+                    appWidgetId = snapshot.config.appWidgetId,
+                    expandedFolderId = expandedFolderId,
+                    appIcons = snapshot.bitmaps.appIcons,
+                    modifier = mod,
+                )
+            }
+            WidgetModuleType.QUICK_DOCK -> {
+                val dockCfg = TileConfigCodec.decodeQuickDock(tile.customConfigJson)
+                val folder = (dockCfg.folderId ?: tile.folderId)?.let { snapshot.folders[it] }
+                    ?: snapshot.folders.values.firstOrNull()
+                QuickDockGlanceTile(
+                    appearance = appearance,
+                    folder = folder,
+                    appWidgetId = snapshot.config.appWidgetId,
+                    appIcons = snapshot.bitmaps.appIcons,
+                    maxSlots = dockCfg.maxSlots,
+                    modifier = mod,
+                )
+            }
+            WidgetModuleType.TELEMETRY -> TelemetryGlanceTile(
+                appearance = appearance,
+                telemetry = snapshot.telemetry,
+                batteryGaugeBitmap = snapshot.bitmaps.batteryGauge,
+                ramGaugeBitmap = snapshot.bitmaps.ramGauge,
+                storageGaugeBitmap = snapshot.bitmaps.storageGauge,
+                modifier = mod,
+            )
+            WidgetModuleType.BATTERY_DETAIL -> BatteryDetailGlanceTile(
+                appearance = appearance,
+                telemetry = snapshot.telemetry,
+                batteryRingBitmap = snapshot.bitmaps.batteryDetailRing,
+                modifier = mod,
+            )
+            WidgetModuleType.CUSTOM_BANNER -> CustomBannerGlanceTile(
+                appearance = appearance,
+                config = TileConfigCodec.decodeBanner(tile.customConfigJson),
+                modifier = mod,
+            )
+            WidgetModuleType.COMMAND_PILL -> CommandPillTile(
+                appearance = appearance,
+                modifier = mod,
+            )
+            WidgetModuleType.WEBHOOK -> com.raindroid.app.widget.modules.WebhookGlanceTile(
+                appearance = appearance,
+                tileId = tile.id,
                 appWidgetId = snapshot.config.appWidgetId,
-                expandedFolderId = expandedFolderId,
-                appIcons = snapshot.bitmaps.appIcons,
-                modifier = modifier,
+                config = TileConfigCodec.decodeWebhook(tile.customConfigJson),
+                modifier = mod,
             )
         }
-        WidgetModuleType.QUICK_DOCK -> {
-            val dockCfg = TileConfigCodec.decodeQuickDock(tile.customConfigJson)
-            val folder = (dockCfg.folderId ?: tile.folderId)?.let { snapshot.folders[it] }
-                ?: snapshot.folders.values.firstOrNull()
-            QuickDockGlanceTile(
-                appearance = appearance,
-                folder = folder,
-                appWidgetId = snapshot.config.appWidgetId,
-                appIcons = snapshot.bitmaps.appIcons,
-                maxSlots = dockCfg.maxSlots,
-                modifier = modifier,
-            )
+    }
+
+    if (!isStacked) {
+        tileBody(innerMod)
+    } else {
+        val stack = tile.effectiveStack()
+        val activeIdx = ((tile.activeStackIndex % stack.size) + stack.size) % stack.size
+        Box(modifier = modifier, contentAlignment = Alignment.BottomEnd) {
+            tileBody(GlanceModifier.fillMaxSize())
+            // Minimal dot-indicator pill in corner; tap cycles to next stacked module in slot
+            Row(
+                modifier = GlanceModifier
+                    .padding(4.dp)
+                    .cornerRadius(999.dp)
+                    .background(Color(ColorMath.withAlpha(0xFF0A0E14.toInt(), 0.72f)))
+                    .clickable(
+                        actionRunCallback<CycleStackedTileActionCallback>(
+                            actionParametersOf(
+                                WidgetActionKeys.APP_WIDGET_ID to snapshot.config.appWidgetId,
+                                WidgetActionKeys.TILE_ID to tile.id,
+                            ),
+                        ),
+                    )
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                stack.indices.forEach { idx ->
+                    if (idx > 0) Spacer(modifier = GlanceModifier.width(3.dp))
+                    Box(
+                        modifier = GlanceModifier
+                            .size(if (idx == activeIdx) 6.dp else 4.dp)
+                            .cornerRadius(3.dp)
+                            .background(
+                                Color(
+                                    if (idx == activeIdx) {
+                                        appearance.accentArgb
+                                    } else {
+                                        ColorMath.withAlpha(appearance.onSurfaceArgb, 0.45f)
+                                    },
+                                ),
+                            ),
+                    ) {}
+                }
+            }
         }
-        WidgetModuleType.TELEMETRY -> TelemetryGlanceTile(
-            appearance = appearance,
-            telemetry = snapshot.telemetry,
-            batteryGaugeBitmap = snapshot.bitmaps.batteryGauge,
-            ramGaugeBitmap = snapshot.bitmaps.ramGauge,
-            storageGaugeBitmap = snapshot.bitmaps.storageGauge,
-            modifier = modifier,
-        )
-        WidgetModuleType.BATTERY_DETAIL -> BatteryDetailGlanceTile(
-            appearance = appearance,
-            telemetry = snapshot.telemetry,
-            batteryRingBitmap = snapshot.bitmaps.batteryDetailRing,
-            modifier = modifier,
-        )
-        WidgetModuleType.CUSTOM_BANNER -> CustomBannerGlanceTile(
-            appearance = appearance,
-            config = TileConfigCodec.decodeBanner(tile.customConfigJson),
-            modifier = modifier,
-        )
-        WidgetModuleType.COMMAND_PILL -> CommandPillTile(
-            appearance = appearance,
-            modifier = modifier,
-        )
     }
 }

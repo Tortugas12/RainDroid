@@ -5,12 +5,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -20,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,8 +50,11 @@ enum class InspectorTab(val title: String) {
 }
 
 /**
- * Compact 3-tab translucent Style & Data Inspector (zero form-button resize clutter,
- * strictly human-readable displayName labels).
+ * Compact 3-tab translucent Style & Data Inspector supporting:
+ * - Surface style, opacity, corner radius, showHeader (off by default), showIcons
+ * - Typography, alignment, meter style, density
+ * - Per-card data (Smart Folder, Countdown, Custom Banner, Media backdrop, Webhook/Server config)
+ * - Stacked Multi-Page Widget Slots (up to 3 stacked cards per grid slot)
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -62,6 +65,7 @@ fun TileStyleInspectorPanel(
     onUpdateTileOverride: (String, CardStyleOverride) -> Unit,
     onUpdateTileData: (tileId: String, customJson: String?, folderId: String?, updateFolder: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onUpdateTileStack: (tileId: String, stackedModules: List<WidgetModuleType>) -> Unit = { _, _ -> },
     initialTab: InspectorTab = InspectorTab.SURFACE,
 ) {
     var tabIdx by remember(tile.id, initialTab) { mutableIntStateOf(initialTab.ordinal) }
@@ -299,11 +303,167 @@ fun TileStyleInspectorPanel(
                         )
                     }
 
+                    WidgetModuleType.WEBHOOK -> {
+                        val cfg = TileConfigCodec.decodeWebhook(tile.customConfigJson)
+                        OutlinedTextField(
+                            value = cfg.label,
+                            onValueChange = { next ->
+                                onUpdateTileData(
+                                    tile.id,
+                                    TileConfigCodec.encodeWebhook(cfg.copy(label = next)),
+                                    null,
+                                    false,
+                                )
+                            },
+                            label = { Text(text = "Action Label (e.g. Toggle Office Lights)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = cfg.url,
+                            onValueChange = { next ->
+                                onUpdateTileData(
+                                    tile.id,
+                                    TileConfigCodec.encodeWebhook(cfg.copy(url = next)),
+                                    null,
+                                    false,
+                                )
+                            },
+                            label = { Text(text = "Webhook URL (https://...)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("POST", "GET").forEach { method ->
+                                FilterChip(
+                                    selected = cfg.httpMethod.equals(method, ignoreCase = true),
+                                    onClick = {
+                                        onUpdateTileData(
+                                            tile.id,
+                                            TileConfigCodec.encodeWebhook(cfg.copy(httpMethod = method)),
+                                            null,
+                                            false,
+                                        )
+                                    },
+                                    label = { Text(text = method) },
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = cfg.authHeaderName,
+                            onValueChange = { next ->
+                                onUpdateTileData(
+                                    tile.id,
+                                    TileConfigCodec.encodeWebhook(cfg.copy(authHeaderName = next)),
+                                    null,
+                                    false,
+                                )
+                            },
+                            label = { Text(text = "Optional Auth Header (e.g. Authorization)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        var revealAuthToken by remember(tile.id) { mutableStateOf(false) }
+                        if (revealAuthToken || cfg.authHeaderValue.isBlank()) {
+                            OutlinedTextField(
+                                value = cfg.authHeaderValue,
+                                onValueChange = { next ->
+                                    onUpdateTileData(
+                                        tile.id,
+                                        TileConfigCodec.encodeWebhook(cfg.copy(authHeaderValue = next)),
+                                        null,
+                                        false,
+                                    )
+                                },
+                                label = { Text(text = "Optional Auth Token (stored locally)") },
+                                trailingIcon = if (cfg.authHeaderValue.isNotBlank()) {
+                                    {
+                                        androidx.compose.material3.TextButton(onClick = { revealAuthToken = false }) {
+                                            Text(text = "Mask")
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            OutlinedTextField(
+                                value = "•".repeat(cfg.authHeaderValue.length.coerceIn(8, 24)),
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text(text = "Auth Token (masked)") },
+                                trailingIcon = {
+                                    androidx.compose.material3.TextButton(onClick = { revealAuthToken = true }) {
+                                        Text(text = "Edit")
+                                    }
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        OutlinedTextField(
+                            value = cfg.pingUrl,
+                            onValueChange = { next ->
+                                onUpdateTileData(
+                                    tile.id,
+                                    TileConfigCodec.encodeWebhook(cfg.copy(pingUrl = next)),
+                                    null,
+                                    false,
+                                )
+                            },
+                            label = { Text(text = "Optional Health Ping URL (Unraid/Docker/HA)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
                     else -> {
                         Text(
-                            text = "This card binds directly to live device & RainDroid data. Drag its edges or corner handle on the canvas to resize it.",
+                            text = "This card binds directly to live device & RainDroid data. Drag its outer edge handles on the canvas to resize it.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                // Stacked Multi-Page Widget Slot Editor (Phase 3.5 — up to 3 stacked cards per slot)
+                val currentStack = tile.effectiveStack()
+                Text(
+                    text = "Stacked Slot Pages (${currentStack.size}/3)",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Text(
+                    text = "Stack up to 3 cards in this slot and tap the corner dots on your home screen to flip between them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    WidgetModuleType.entries.forEach { candidate ->
+                        val isPrimary = candidate == tile.moduleType
+                        val inStack = candidate in currentStack
+                        FilterChip(
+                            selected = inStack,
+                            onClick = {
+                                if (isPrimary) return@FilterChip
+                                val next = if (inStack) {
+                                    currentStack.filterNot { it == candidate }
+                                } else if (currentStack.size < 3) {
+                                    currentStack + candidate
+                                } else {
+                                    currentStack
+                                }
+                                onUpdateTileStack(tile.id, next)
+                            },
+                            label = {
+                                Text(
+                                    text = if (isPrimary) "${candidate.label} (Base)" else candidate.label,
+                                )
+                            },
                         )
                     }
                 }
@@ -322,6 +482,7 @@ fun WidgetSkinSettingsPanel(
     onUpdateContainerRadius: (Int) -> Unit,
     onToggleSettingsGear: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenCustomColorStudio: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -340,6 +501,15 @@ fun WidgetSkinSettingsPanel(
                     onClick = { onApplySkinPack(pack) },
                     label = { Text(text = pack.name) },
                 )
+            }
+        }
+
+        if (onOpenCustomColorStudio != null) {
+            OutlinedButton(
+                onClick = onOpenCustomColorStudio,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(text = "Edit Colors (Custom Theme Studio)")
             }
         }
 

@@ -404,6 +404,7 @@ private fun DirectManipulationCanvasScreen(
     var inspectorSheetOpen by remember { mutableStateOf(false) }
     var inspectorStartTab by remember { mutableStateOf(InspectorTab.SURFACE) }
     var skinSheetOpen by remember { mutableStateOf(false) }
+    var customThemeDialogOpen by remember { mutableStateOf(false) }
     var gridDialogOpen by remember { mutableStateOf(false) }
 
     val selectedWallpaper = SimulatedWallpaper.entries[selectedWallpaperIdx % SimulatedWallpaper.entries.size]
@@ -465,6 +466,7 @@ private fun DirectManipulationCanvasScreen(
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.clickable { renameDialogOpen = true },
                         ) {
                             Row(
@@ -591,6 +593,7 @@ private fun DirectManipulationCanvasScreen(
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
                                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                                     shadowElevation = 8.dp,
                                     modifier = Modifier.fillMaxWidth(),
@@ -659,6 +662,7 @@ private fun DirectManipulationCanvasScreen(
                         Surface(
                             shape = RoundedCornerShape(22.dp),
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
                             shadowElevation = 14.dp,
                             modifier = Modifier
@@ -709,6 +713,7 @@ private fun DirectManipulationCanvasScreen(
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
                             modifier = Modifier
                                 .width(340.dp)
@@ -745,6 +750,11 @@ private fun DirectManipulationCanvasScreen(
                                                 ),
                                             )
                                         },
+                                        onUpdateTileStack = { id, stack ->
+                                            onUpdateConfig(
+                                                config.copy(canvasSpec = GridLayoutReducer.updateTileStack(config.canvasSpec, id, stack)),
+                                            )
+                                        },
                                     )
                                 } else {
                                     WidgetSkinSettingsPanel(
@@ -765,6 +775,7 @@ private fun DirectManipulationCanvasScreen(
                                             onUpdateConfig(config.copy(themeTokens = config.themeTokens.copy(cornerRadiusDp = rad)))
                                         },
                                         onToggleSettingsGear = { onUpdateConfig(config.copy(showSettingsGear = it)) },
+                                        onOpenCustomColorStudio = { customThemeDialogOpen = true },
                                     )
                                 }
                             }
@@ -806,6 +817,11 @@ private fun DirectManipulationCanvasScreen(
                                     ),
                                 )
                             },
+                            onUpdateTileStack = { id, stack ->
+                                onUpdateConfig(
+                                    config.copy(canvasSpec = GridLayoutReducer.updateTileStack(config.canvasSpec, id, stack)),
+                                )
+                            },
                         )
                     }
                 }
@@ -838,9 +854,37 @@ private fun DirectManipulationCanvasScreen(
                                 onUpdateConfig(config.copy(themeTokens = config.themeTokens.copy(cornerRadiusDp = rad)))
                             },
                             onToggleSettingsGear = { onUpdateConfig(config.copy(showSettingsGear = it)) },
+                            onOpenCustomColorStudio = {
+                                skinSheetOpen = false
+                                customThemeDialogOpen = true
+                            },
                         )
                     }
                 }
+            }
+
+            if (customThemeDialogOpen) {
+                CustomThemeEditorDialog(
+                    initialTokens = config.themeTokens,
+                    onDismiss = { customThemeDialogOpen = false },
+                    onSave = { customTokens, presetName ->
+                        onUpdateConfig(config.copy(themeTokens = customTokens))
+                        scope.launch {
+                            container.preferencesRepository.update { cur ->
+                                cur.copy(customThemeTokens = customTokens)
+                            }
+                            if (!presetName.isNullOrBlank()) {
+                                container.widgetConfigRepository.saveCustomPreset(
+                                    name = presetName,
+                                    tokens = customTokens,
+                                    surfaceStyle = config.containerSurfaceStyle,
+                                    canvasSpec = config.canvasSpec,
+                                )
+                            }
+                        }
+                        customThemeDialogOpen = false
+                    },
+                )
             }
 
             if (cardGalleryOpen) {

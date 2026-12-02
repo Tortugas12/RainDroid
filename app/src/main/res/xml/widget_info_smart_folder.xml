@@ -8,6 +8,7 @@
     android:minHeight="60dp"
     android:minResizeWidth="60dp"
     android:minResizeHeight="50dp"
+    android:previewLayout="@layout/widget_preview_smart_folder"
     android:resizeMode="horizontal|vertical"
     android:targetCellWidth="2"
     android:targetCellHeight="1"

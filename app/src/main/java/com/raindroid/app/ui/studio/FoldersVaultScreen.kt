@@ -87,6 +87,115 @@ fun FoldersVaultScreen(
     var editingNote by remember { mutableStateOf<PinnedNoteEntity?>(null) }
     var addShortcutFolderId by remember { mutableStateOf<String?>(null) }
 
+    var pendingEmbedFolderId by remember { mutableStateOf<String?>(null) }
+    var pendingEmbedWidgetId by remember { androidx.compose.runtime.mutableIntStateOf(-1) }
+
+    fun finalizeEmbeddedWidget(folderId: String, appWidgetId: Int) {
+        val info = container.thirdPartyWidgetHostManager.getAppWidgetInfo(appWidgetId)
+        if (info == null) {
+            container.thirdPartyWidgetHostManager.deleteAppWidgetId(appWidgetId)
+            return
+        }
+        val label = container.thirdPartyWidgetHostManager.loadProviderLabel(info)
+        val component = info.provider.flattenToString()
+        scope.launch {
+            container.appLauncherRepository.addExternalWidgetToFolder(
+                folderId = folderId,
+                label = label,
+                hostWidgetId = appWidgetId,
+                providerComponent = component,
+            )
+            container.widgetSyncCoordinator.requestRefresh("external_widget_embedded")
+            android.widget.Toast.makeText(context, "Embedded $label into Smart Folder", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        pendingEmbedFolderId = null
+        pendingEmbedWidgetId = -1
+    }
+
+    val widgetConfigureLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val fId = pendingEmbedFolderId
+        val wId = pendingEmbedWidgetId
+        if (result.resultCode == android.app.Activity.RESULT_OK && fId != null && wId >= 0) {
+            finalizeEmbeddedWidget(fId, wId)
+        } else if (wId >= 0) {
+            container.thirdPartyWidgetHostManager.deleteAppWidgetId(wId)
+            pendingEmbedFolderId = null
+            pendingEmbedWidgetId = -1
+        }
+    }
+
+    val widgetBindLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val fId = pendingEmbedFolderId
+        val wId = pendingEmbedWidgetId
+        if (result.resultCode == android.app.Activity.RESULT_OK && fId != null && wId >= 0) {
+            val info = container.thirdPartyWidgetHostManager.getAppWidgetInfo(wId)
+            val cfgIntent = info?.let { container.thirdPartyWidgetHostManager.createConfigureIntent(wId, it) }
+            if (cfgIntent != null) {
+                runCatching { widgetConfigureLauncher.launch(cfgIntent) }
+                    .onFailure { finalizeEmbeddedWidget(fId, wId) }
+            } else {
+                finalizeEmbeddedWidget(fId, wId)
+            }
+        } else if (wId >= 0) {
+            container.thirdPartyWidgetHostManager.deleteAppWidgetId(wId)
+            pendingEmbedFolderId = null
+            pendingEmbedWidgetId = -1
+        }
+    }
+
+    val widgetPickLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val fId = pendingEmbedFolderId
+        val wId = result.data?.getIntExtra(
+            android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID,
+            pendingEmbedWidgetId,
+        ) ?: pendingEmbedWidgetId
+        if (result.resultCode == android.app.Activity.RESULT_OK && fId != null && wId >= 0) {
+            val info = container.thirdPartyWidgetHostManager.getAppWidgetInfo(wId)
+            if (info != null) {
+                val bindIntent = container.thirdPartyWidgetHostManager.bindIfAllowedOrCreateIntent(wId, info.provider)
+                if (bindIntent != null) {
+                    widgetBindLauncher.launch(bindIntent)
+                } else {
+                    val cfgIntent = container.thirdPartyWidgetHostManager.createConfigureIntent(wId, info)
+                    if (cfgIntent != null) {
+                        runCatching { widgetConfigureLauncher.launch(cfgIntent) }
+                            .onFailure { finalizeEmbeddedWidget(fId, wId) }
+                    } else {
+                        finalizeEmbeddedWidget(fId, wId)
+                    }
+                }
+            } else {
+                container.thirdPartyWidgetHostManager.deleteAppWidgetId(wId)
+                pendingEmbedFolderId = null
+                pendingEmbedWidgetId = -1
+            }
+        } else if (wId >= 0) {
+            container.thirdPartyWidgetHostManager.deleteAppWidgetId(wId)
+            pendingEmbedFolderId = null
+            pendingEmbedWidgetId = -1
+        }
+    }
+
+    fun launchEmbedThirdPartyWidget(folderId: String) {
+        val allocatedId = container.thirdPartyWidgetHostManager.allocateAppWidgetId()
+        pendingEmbedFolderId = folderId
+        pendingEmbedWidgetId = allocatedId
+        runCatching {
+            widgetPickLauncher.launch(container.thirdPartyWidgetHostManager.createPickIntent(allocatedId))
+        }.onFailure {
+            container.thirdPartyWidgetHostManager.deleteAppWidgetId(allocatedId)
+            pendingEmbedFolderId = null
+            pendingEmbedWidgetId = -1
+            android.widget.Toast.makeText(context, "Unable to open Android widget picker", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val columns = if (isWideScreen) 2 else 1
     val itemsByFolder = remember(allItems) { allItems.groupBy { it.folderId } }
     val allShortcuts = remember(allItems) { allItems.filter { it.itemType == DeckItemType.SHORTCUT.name } }
@@ -202,6 +311,12 @@ fun FoldersVaultScreen(
                             },
                             onDeleteItem = { itemId ->
                                 scope.launch {
+                                    fItems.firstOrNull { it.itemId == itemId }?.let { removing ->
+                                        if (removing.itemType == DeckItemType.EXTERNAL_APPWIDGET_HOOK.name) {
+                                            container.appLauncherRepository.decodeExternalWidgetPayload(removing.payloadJson)
+                                                ?.let { container.thirdPartyWidgetHostManager.deleteAppWidgetId(it.hostWidgetId) }
+                                        }
+                                    }
                                     container.appLauncherRepository.deleteItem(itemId)
                                     container.widgetSyncCoordinator.requestRefresh("folder_item_deleted")
                                 }
@@ -437,6 +552,10 @@ fun FoldersVaultScreen(
                 assignItemsFolder = null
                 addShortcutFolderId = folder.folderId
             },
+            onEmbedThirdPartyWidget = {
+                assignItemsFolder = null
+                launchEmbedThirdPartyWidget(folder.folderId)
+            },
         )
     }
 
@@ -662,6 +781,7 @@ private fun AssignFolderItemsDialog(
     onAddApp: (InstalledAppInfo) -> Unit,
     onAddHiddenWidget: (WidgetModuleType) -> Unit,
     onOpenShortcutCreator: () -> Unit,
+    onEmbedThirdPartyWidget: () -> Unit,
 ) {
     var search by remember { mutableStateOf("") }
     // Full LazyColumn over ALL installed apps — zero truncation
@@ -691,6 +811,9 @@ private fun AssignFolderItemsDialog(
                             label = { Text(text = mod.label.substringBefore(" ")) },
                         )
                     }
+                }
+                OutlinedButton(onClick = onEmbedThirdPartyWidget, modifier = Modifier.fillMaxWidth()) {
+                    Text(text = "+ Embed 3rd-Party Widget")
                 }
                 OutlinedButton(onClick = onOpenShortcutCreator, modifier = Modifier.fillMaxWidth()) {
                     Text(text = "Add Custom Web / Deep-Link Shortcut")

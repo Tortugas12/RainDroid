@@ -219,6 +219,30 @@ class AppLauncherRepository(
         return entity
     }
 
+    suspend fun addExternalWidgetToFolder(
+        folderId: String,
+        label: String,
+        hostWidgetId: Int,
+        providerComponent: String,
+    ): DeckFolderItemEntity {
+        val existing = smartFolderDao.getItemsForFolder(folderId)
+        val entity = DeckFolderItemEntity(
+            itemId = "itm_${UUID.randomUUID().toString().take(8)}",
+            folderId = folderId,
+            itemType = DeckItemType.EXTERNAL_APPWIDGET_HOOK.name,
+            sortOrder = existing.size,
+            label = label.trim().ifBlank { "3rd-Party Widget" },
+            payloadJson = json.encodeToString(
+                com.raindroid.app.data.db.ExternalAppWidgetPayload(
+                    hostWidgetId = hostWidgetId,
+                    providerComponent = providerComponent,
+                ),
+            ),
+        )
+        smartFolderDao.upsertItem(entity)
+        return entity
+    }
+
     suspend fun reorderFolderItems(folderId: String, fromIndex: Int, toIndex: Int) {
         val current = smartFolderDao.getItemsForFolder(folderId)
         val reordered = FolderOrderReducer.reindexItems(FolderOrderReducer.moveIndex(current, fromIndex, toIndex))
@@ -245,6 +269,9 @@ class AppLauncherRepository(
 
     fun decodeInternalWidgetPayload(payloadJson: String): InternalWidgetPayload? =
         runCatching { json.decodeFromString<InternalWidgetPayload>(payloadJson) }.getOrNull()
+
+    fun decodeExternalWidgetPayload(payloadJson: String): com.raindroid.app.data.db.ExternalAppWidgetPayload? =
+        runCatching { json.decodeFromString<com.raindroid.app.data.db.ExternalAppWidgetPayload>(payloadJson) }.getOrNull()
 
     fun launchApp(packageName: String, activityName: String = ""): Boolean {
         val intent = if (activityName.isNotBlank()) {

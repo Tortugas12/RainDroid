@@ -135,12 +135,16 @@ fun RainCard(
         .desktopInteractive(onSecondaryClick = onSecondaryClick, onClick = onClick)
 
     Box(modifier = baseMod) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(contentPadding),
-            content = content,
-        )
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(contentPadding),
+                content = content,
+            )
+        }
     }
 }
 
@@ -206,6 +210,7 @@ fun RainEmptyState(
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                contentColor = MaterialTheme.colorScheme.primary,
             ) {
                 Icon(
                     painter = painterResource(iconRes),
@@ -262,6 +267,7 @@ fun RainStatusBanner(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = accent.copy(alpha = 0.12f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
     ) {
         Row(

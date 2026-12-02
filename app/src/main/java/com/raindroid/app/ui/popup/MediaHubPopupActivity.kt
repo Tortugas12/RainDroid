@@ -38,8 +38,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -61,12 +61,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.raindroid.app.RainDroidApplication
 import com.raindroid.app.core.design.BuiltInSkinPacks
+import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.RainDroidTheme
 import com.raindroid.app.core.design.SurfaceStyle
@@ -84,6 +84,13 @@ import java.util.Locale
 /**
  * Sleek translucent Floating Media Hub & Source Switcher Popup launched by tapping
  * the Source Pill on MediaGlanceTile.
+ *
+ * rev_02 fixes:
+ * - Never calls systemVolumeObserver.stop() (preserves global process-lifetime observer)
+ * - Explicit contentColor = MaterialTheme.colorScheme.onSurface on translucent Surface
+ * - Live 60fps AudioVisualizerBar below track metadata
+ * - Listener Health status chip + 1-tap Reconnect Listener
+ * - Edit Sources button opening manual MediaSourceManagerDialog
  */
 class MediaHubPopupActivity : ComponentActivity() {
 
@@ -140,27 +147,40 @@ private fun MediaHubPopupOverlay(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val track by container.mediaPlaybackController.state.collectAsState()
+    val diagnostic by container.activeMediaSessionRegistry.diagnosticState.collectAsState()
     val volume by container.systemVolumeObserver.volumeState.collectAsState()
     val sleepTimer by container.sleepTimerManager.state.collectAsState()
     val prefs by container.preferencesRepository.preferencesFlow.collectAsState(initial = AppPreferencesSnapshot())
+    var showManageSourcesDialog by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
-        container.systemVolumeObserver.start()
-        onDispose { container.systemVolumeObserver.stop() }
+    // Refresh current volume on open without ever stopping the process-lifetime observer
+    LaunchedEffect(Unit) {
+        container.systemVolumeObserver.refreshVolume()
+        RainNotificationListenerService.requestRebindIfPermitted(context)
     }
 
-    val activeSessionStates = remember(track) {
+    val activeSessionStates = remember(track, diagnostic) {
         container.activeMediaSessionRegistry.getActiveSessionStates()
     }
-    val installedSources: List<InstalledMediaApp> = remember(prefs.customMediaPackages, activeSessionStates) {
+    val installedSources: List<InstalledMediaApp> = remember(
+        prefs.customMediaPackages,
+        prefs.pinnedMediaPackages,
+        prefs.hiddenMediaPackages,
+        activeSessionStates,
+    ) {
         InstalledMediaAppScanner.scanInstalled(
             context = context,
             customPackages = prefs.customMediaPackages,
             activePackages = activeSessionStates.keys,
+            pinnedPackages = prefs.pinnedMediaPackages,
+            hiddenPackages = prefs.hiddenMediaPackages,
         )
     }
     val artworkBitmap = remember(track.artworkKey, track.sourcePackage) {
         container.liveMediaArtworkCache.currentBitmap()
+    }
+    val artworkAccent = remember(track.artworkKey, track.sourcePackage) {
+        container.liveMediaArtworkCache.currentColors()?.accentHex?.let { Color(ColorMath.parseHex(it)) }
     }
 
     BoxWithConstraints(
@@ -185,7 +205,7 @@ private fun MediaHubPopupOverlay(
         val containerW = with(density) { maxWidth.roundToPx() }
         val containerH = with(density) { maxHeight.roundToPx() }
         val popupWidthPx = with(density) { (maxWidth.coerceAtMost(440.dp) - 24.dp).coerceAtLeast(280.dp).roundToPx() }
-        val estHeightPx = (containerH * 0.68f).toInt()
+        val estHeightPx = (containerH * 0.72f).toInt()
         val marginPx = with(density) { 16.dp.roundToPx() }
 
         val placement = AnchorPositionMath.calculateAnchoredPopupOffset(
@@ -210,6 +230,7 @@ private fun MediaHubPopupOverlay(
                 ),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
             shadowElevation = 20.dp,
         ) {
@@ -234,16 +255,24 @@ private fun MediaHubPopupOverlay(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = "Media Hub", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "Media Hub",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                     IconButton(onClick = onDismiss) {
                         Icon(
                             painter = painterResource(RainDroidIcons.Close),
                             contentDescription = "Close Media Hub",
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(18.dp),
                         )
                     }
                 }
+
+                // 1-Tap Listener Health & Rebind Status Chip
+                ListenerHealthStatusRow(listenerConnected = diagnostic.listenerConnected)
 
                 // Now Playing Card (tap art/title opens active app)
                 RainCard(surfaceStyle = SurfaceStyle.FROSTED_GLASS, contentPadding = 14.dp) {
@@ -272,6 +301,7 @@ private fun MediaHubPopupOverlay(
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                contentColor = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(64.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -289,6 +319,7 @@ private fun MediaHubPopupOverlay(
                             Text(
                                 text = track.title.ifBlank { "Ready to Play" },
                                 style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -311,8 +342,16 @@ private fun MediaHubPopupOverlay(
                         }
                     }
 
+                    // Live 60fps 16-bar Animated Audio Spectrum Visualizer
+                    Spacer(modifier = Modifier.height(10.dp))
+                    AudioVisualizerBar(
+                        isPlaying = track.isPlaying,
+                        primaryColor = artworkAccent ?: MaterialTheme.colorScheme.primary,
+                        secondaryColor = MaterialTheme.colorScheme.secondary,
+                    )
+
                     if (track.durationMs > 0L) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         @Suppress("DEPRECATION")
                         Slider(
                             value = track.progressFraction,
@@ -347,7 +386,10 @@ private fun MediaHubPopupOverlay(
                     ) {
                         if (prefs.enableMediaShuffle && track.supportsShuffle) {
                             IconButton(onClick = {
-                                scope.launch { container.mediaPlaybackController.sendCommand(MediaTransportCommand.TOGGLE_SHUFFLE) }
+                                scope.launch {
+                                    container.mediaPlaybackController.sendCommand(MediaTransportCommand.TOGGLE_SHUFFLE)
+                                    container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_hub_shuffle")
+                                }
                             }) {
                                 Icon(
                                     painter = painterResource(RainDroidIcons.Shuffle),
@@ -360,7 +402,7 @@ private fun MediaHubPopupOverlay(
                             scope.launch {
                                 val cmd = if (track.supportsSkipSeconds) MediaTransportCommand.SKIP_BACKWARD else MediaTransportCommand.PREVIOUS
                                 container.mediaPlaybackController.sendCommand(cmd, prefs.mediaSkipIntervalSeconds)
-                                container.widgetSyncCoordinator.requestRefresh("media_hub_prev", debounceMs = 0L)
+                                container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_hub_prev")
                             }
                         }) {
                             Icon(
@@ -372,18 +414,20 @@ private fun MediaHubPopupOverlay(
                                     },
                                 ),
                                 contentDescription = "Previous",
+                                tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier
                                 .size(48.dp)
                                 .clickable {
                                     scope.launch {
                                         container.mediaPlaybackController.sendCommand(MediaTransportCommand.PLAY_PAUSE)
                                         RainNotificationListenerService.schedulePostCommandSync(300L)
-                                        container.widgetSyncCoordinator.requestRefresh("media_hub_play_pause", debounceMs = 0L)
+                                        container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_hub_play_pause")
                                     }
                                 },
                         ) {
@@ -400,7 +444,7 @@ private fun MediaHubPopupOverlay(
                             scope.launch {
                                 val cmd = if (track.supportsSkipSeconds) MediaTransportCommand.SKIP_FORWARD else MediaTransportCommand.NEXT
                                 container.mediaPlaybackController.sendCommand(cmd, prefs.mediaSkipIntervalSeconds)
-                                container.widgetSyncCoordinator.requestRefresh("media_hub_next", debounceMs = 0L)
+                                container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_hub_next")
                             }
                         }) {
                             Icon(
@@ -412,11 +456,15 @@ private fun MediaHubPopupOverlay(
                                     },
                                 ),
                                 contentDescription = "Next",
+                                tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                         if (prefs.enableMediaLike && track.supportsLike) {
                             IconButton(onClick = {
-                                scope.launch { container.mediaPlaybackController.sendCommand(MediaTransportCommand.TOGGLE_LIKE) }
+                                scope.launch {
+                                    container.mediaPlaybackController.sendCommand(MediaTransportCommand.TOGGLE_LIKE)
+                                    container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_hub_like")
+                                }
                             }) {
                                 Icon(
                                     painter = painterResource(if (track.isLiked) RainDroidIcons.HeartFilled else RainDroidIcons.HeartOutline),
@@ -428,12 +476,25 @@ private fun MediaHubPopupOverlay(
                     }
                 }
 
-                // Installed Media Sources Grid with live green (Playing) / amber (Paused) status dots
+                // Installed Media Sources Grid with Edit Sources button + live green/amber status dots
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(text = "Media Sources", style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Media Sources",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        TextButton(onClick = { showManageSourcesDialog = true }) {
+                            Text(text = "Edit Sources")
+                        }
+                    }
                     if (installedSources.isEmpty()) {
                         Text(
-                            text = "No supported media apps detected yet. Start playback in any audio app to link it automatically.",
+                            text = "No supported media apps detected yet. Tap Edit Sources to pin any installed audio app.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -450,8 +511,12 @@ private fun MediaHubPopupOverlay(
                                     onClick = {
                                         scope.launch {
                                             container.liveMediaArtworkCache.switchCachedArtworkForSource(app.packageName)
-                                            container.mediaPlaybackController.switchToPackage(app.packageName, app.source)
-                                            container.widgetSyncCoordinator.requestRefresh("media_hub_switch_source", debounceMs = 0L)
+                                            container.mediaPlaybackController.switchToPackage(
+                                                packageName = app.packageName,
+                                                sourceHint = app.source,
+                                                autoPlay = false,
+                                            )
+                                            container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_hub_switch_source")
                                         }
                                     },
                                     leadingIcon = if (sessionPlaying != null) {
@@ -494,6 +559,7 @@ private fun MediaHubPopupOverlay(
                                     },
                                 ),
                                 contentDescription = "Toggle Mute",
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -526,6 +592,7 @@ private fun MediaHubPopupOverlay(
                     Text(
                         text = if (activeRem > 0) "Sleep Timer (${activeRem}m remaining)" else "Sleep Timer",
                         style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(0 to "Off", 15 to "15m", 30 to "30m", 45 to "45m", 60 to "60m").forEach { (mins, label) ->
@@ -536,7 +603,7 @@ private fun MediaHubPopupOverlay(
                                     val next = if (mins == 0) container.sleepTimerManager.cancel() else container.sleepTimerManager.schedule(mins)
                                     scope.launch {
                                         container.preferencesRepository.update { it.copy(sleepTimerEndEpochMs = next.endEpochMs) }
-                                        container.widgetSyncCoordinator.requestRefresh("media_hub_sleep_timer", debounceMs = 0L)
+                                        container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_hub_sleep_timer")
                                     }
                                 },
                                 label = { Text(text = label) },
@@ -544,7 +611,11 @@ private fun MediaHubPopupOverlay(
                         }
                     }
 
-                    Text(text = "Skip Interval", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "Skip Interval",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(0 to "Per-App", 10 to "10s", 15 to "15s", 30 to "30s", 60 to "60s").forEach { (sec, label) ->
                             FilterChip(
@@ -553,7 +624,7 @@ private fun MediaHubPopupOverlay(
                                     scope.launch {
                                         container.preferencesRepository.update { it.copy(mediaSkipIntervalSeconds = sec) }
                                         container.activeMediaSessionRegistry.setUserSkipOverrideSeconds(sec)
-                                        container.widgetSyncCoordinator.requestRefresh("media_hub_skip_step", debounceMs = 0L)
+                                        container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_hub_skip_step")
                                     }
                                 },
                                 label = { Text(text = label) },
@@ -563,6 +634,15 @@ private fun MediaHubPopupOverlay(
                 }
             }
         }
+    }
+
+    if (showManageSourcesDialog) {
+        MediaSourceManagerDialog(
+            container = container,
+            prefs = prefs,
+            currentSources = installedSources,
+            onDismiss = { showManageSourcesDialog = false },
+        )
     }
 }
 

@@ -278,7 +278,7 @@ fun MediaGlanceTile(
         }
     }
 
-    if (hasBackdrop && blurredBackdropBitmap != null) {
+    if (hasBackdrop) {
         Box(modifier = modifier) {
             Image(
                 provider = ImageProvider(blurredBackdropBitmap),

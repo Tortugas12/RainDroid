@@ -35,44 +35,55 @@ fun RainDroidTheme(
 ) {
     val isSystemDark = isSystemInDarkTheme()
     val resolved = (tokens ?: BuiltInSkinPacks.resolveTokens(ThemePresetId.FOLLOW_SYSTEM, isSystemDark)).clamped()
+    val palette = ColorMath.auditThemePalette(resolved)
 
-    val bg = resolved.backgroundHex.toComposeColor(0xFF0D1117.toInt())
-    val surface = resolved.surfaceHex.toComposeColor(0xFF161B22.toInt())
-    val accent = resolved.accentHex.toComposeColor(0xFF6366F1.toInt())
-    val secondary = resolved.secondaryAccentHex.toComposeColor(0xFF38BDF8.toInt())
-    val onSurface = resolved.onSurfaceHex.toComposeColor(0xFFF8FAFC.toInt())
-    val muted = resolved.mutedTextHex.toComposeColor(0xFF94A3B8.toInt())
-    val border = resolved.borderHex.toComposeColor(0xFF303B4E.toInt())
-
-    val colorScheme = if (resolved.isDark) {
+    val colorScheme = if (palette.isDark) {
         darkColorScheme(
-            primary = accent,
-            onPrimary = Color(ColorMath.ensureReadableText(0xFFFFFFFF.toInt(), ColorMath.parseHex(resolved.accentHex))),
-            secondary = secondary,
-            onSecondary = Color(ColorMath.ensureReadableText(0xFF0F172A.toInt(), ColorMath.parseHex(resolved.secondaryAccentHex))),
-            background = bg,
-            onBackground = onSurface,
-            surface = surface,
-            onSurface = onSurface,
-            surfaceVariant = surface.copy(alpha = 0.85f),
-            onSurfaceVariant = muted,
-            outline = border,
-            outlineVariant = border.copy(alpha = 0.55f),
+            primary = Color(palette.primaryArgb),
+            onPrimary = Color(palette.onPrimaryArgb),
+            primaryContainer = Color(palette.primaryContainerArgb),
+            onPrimaryContainer = Color(palette.onPrimaryContainerArgb),
+            secondary = Color(palette.secondaryArgb),
+            onSecondary = Color(palette.onSecondaryArgb),
+            secondaryContainer = Color(palette.secondaryContainerArgb),
+            onSecondaryContainer = Color(palette.onSecondaryContainerArgb),
+            background = Color(palette.backgroundArgb),
+            onBackground = Color(palette.onBackgroundArgb),
+            surface = Color(palette.surfaceArgb),
+            onSurface = Color(palette.onSurfaceArgb),
+            surfaceVariant = Color(palette.surfaceVariantArgb),
+            onSurfaceVariant = Color(palette.onSurfaceVariantArgb),
+            outline = Color(palette.outlineArgb),
+            outlineVariant = Color(palette.outlineVariantArgb),
+            surfaceContainerLowest = Color(palette.surfaceContainerLowestArgb),
+            surfaceContainerLow = Color(palette.surfaceContainerLowArgb),
+            surfaceContainer = Color(palette.surfaceContainerArgb),
+            surfaceContainerHigh = Color(palette.surfaceContainerHighArgb),
+            surfaceContainerHighest = Color(palette.surfaceContainerHighestArgb),
         )
     } else {
         lightColorScheme(
-            primary = accent,
-            onPrimary = Color(ColorMath.ensureReadableText(0xFFFFFFFF.toInt(), ColorMath.parseHex(resolved.accentHex))),
-            secondary = secondary,
-            onSecondary = Color(ColorMath.ensureReadableText(0xFFFFFFFF.toInt(), ColorMath.parseHex(resolved.secondaryAccentHex))),
-            background = bg,
-            onBackground = onSurface,
-            surface = surface,
-            onSurface = onSurface,
-            surfaceVariant = bg,
-            onSurfaceVariant = muted,
-            outline = border,
-            outlineVariant = border.copy(alpha = 0.6f),
+            primary = Color(palette.primaryArgb),
+            onPrimary = Color(palette.onPrimaryArgb),
+            primaryContainer = Color(palette.primaryContainerArgb),
+            onPrimaryContainer = Color(palette.onPrimaryContainerArgb),
+            secondary = Color(palette.secondaryArgb),
+            onSecondary = Color(palette.onSecondaryArgb),
+            secondaryContainer = Color(palette.secondaryContainerArgb),
+            onSecondaryContainer = Color(palette.onSecondaryContainerArgb),
+            background = Color(palette.backgroundArgb),
+            onBackground = Color(palette.onBackgroundArgb),
+            surface = Color(palette.surfaceArgb),
+            onSurface = Color(palette.onSurfaceArgb),
+            surfaceVariant = Color(palette.surfaceVariantArgb),
+            onSurfaceVariant = Color(palette.onSurfaceVariantArgb),
+            outline = Color(palette.outlineArgb),
+            outlineVariant = Color(palette.outlineVariantArgb),
+            surfaceContainerLowest = Color(palette.surfaceContainerLowestArgb),
+            surfaceContainerLow = Color(palette.surfaceContainerLowArgb),
+            surfaceContainer = Color(palette.surfaceContainerArgb),
+            surfaceContainerHigh = Color(palette.surfaceContainerHighArgb),
+            surfaceContainerHighest = Color(palette.surfaceContainerHighestArgb),
         )
     }
 

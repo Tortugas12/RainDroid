@@ -6,6 +6,8 @@ interface MediaSourceAdapter {
     val defaultSkipSeconds: Int
     val prefersSkipOverNextPrev: Boolean
     val supportsMediaBrowserWake: Boolean
+    val preferNativeSkipAction: Boolean
+        get() = false
 
     fun matchesPackage(pkg: String): Boolean =
         packageName.isNotEmpty() && packageName.equals(pkg, ignoreCase = true)
@@ -89,6 +91,7 @@ class AudibleAdapter : MediaSourceAdapter {
     override val defaultSkipSeconds = 30
     override val prefersSkipOverNextPrev = true
     override val supportsMediaBrowserWake = true
+    override val preferNativeSkipAction = true
 }
 
 class LibbyAdapter : MediaSourceAdapter {
@@ -97,6 +100,7 @@ class LibbyAdapter : MediaSourceAdapter {
     override val defaultSkipSeconds = 15
     override val prefersSkipOverNextPrev = true
     override val supportsMediaBrowserWake = true
+    override val preferNativeSkipAction = true
 }
 
 class GenericMediaSourceAdapter : MediaSourceAdapter {

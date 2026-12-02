@@ -69,8 +69,19 @@ import com.raindroid.app.data.db.SmartFolderEntity
 import com.raindroid.app.di.AppContainer
 import com.raindroid.app.ui.MainActivity
 import com.raindroid.app.widget.WidgetModuleType
+import kotlinx.coroutines.launch
 
 class DeckPopupActivity : ComponentActivity() {
+
+    override fun onStart() {
+        super.onStart()
+        (application as? RainDroidApplication)?.container?.thirdPartyWidgetHostManager?.startListening()
+    }
+
+    override fun onStop() {
+        (application as? RainDroidApplication)?.container?.thirdPartyWidgetHostManager?.stopListening()
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -182,6 +193,7 @@ private fun DeckPopupOverlay(
         val popupWidthDp = with(density) { popupWidthPx.toDp() }
         val folderTint = Color(ColorMath.parseHex(folder?.tintHex ?: "#38BDF8"))
 
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
         Surface(
             modifier = Modifier
                 .offset { IntOffset(placement.offsetX, placement.offsetY) }
@@ -194,6 +206,7 @@ private fun DeckPopupOverlay(
                 ),
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
             shadowElevation = 16.dp,
         ) {
@@ -239,7 +252,7 @@ private fun DeckPopupOverlay(
                     RainEmptyState(
                         iconRes = RainDroidIcons.Folder,
                         title = "Folder is empty",
-                        message = "Add apps, web shortcuts, or hidden interactive Compose widgets.",
+                        message = "Add apps, web shortcuts, 3rd-party Android widgets, or hidden RainDroid widgets.",
                         primaryActionLabel = "Add Items",
                         onPrimaryAction = { onEditFolder(effectiveFolderId) },
                     )
@@ -312,20 +325,23 @@ private fun DeckPopupOverlay(
                     }
 
                     if (externalHookItems.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        RainCard(
-                            surfaceStyle = SurfaceStyle.SOLID_CARD,
-                            contentPadding = 12.dp,
-                        ) {
-                            Text(
-                                text = "External Widget Slot (Rev 02 Ready)",
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "${externalHookItems.size} reserved AppWidgetHost slot(s) configured for third-party Android widget hosting.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        externalHookItems.forEach { extItem ->
+                            val extPayload = container.appLauncherRepository.decodeExternalWidgetPayload(extItem.payloadJson)
+                            val hostWidgetId = extPayload?.hostWidgetId ?: -1
+                            Spacer(modifier = Modifier.height(10.dp))
+                            ExternalAppWidgetHostPanel(
+                                itemId = extItem.itemId,
+                                label = extItem.label,
+                                hostWidgetId = hostWidgetId,
+                                container = container,
+                                onRebind = { onEditFolder(effectiveFolderId) },
+                                onRemove = {
+                                    scope.launch {
+                                        container.thirdPartyWidgetHostManager.deleteAppWidgetId(hostWidgetId)
+                                        container.appLauncherRepository.deleteItem(extItem.itemId)
+                                        container.widgetSyncCoordinator.requestRefresh("external_widget_removed")
+                                    }
+                                },
                             )
                         }
                     }

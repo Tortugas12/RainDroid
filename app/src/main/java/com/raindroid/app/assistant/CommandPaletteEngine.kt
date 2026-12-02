@@ -58,6 +58,14 @@ sealed interface CommandResultItem {
         override val subtitle: String,
         override val score: Int,
     ) : CommandResultItem
+
+    data class SwitchDeckProfile(
+        override val id: String,
+        val profileId: String,
+        override val title: String,
+        override val subtitle: String,
+        override val score: Int,
+    ) : CommandResultItem
 }
 
 data class PaletteIndexData(
@@ -65,11 +73,12 @@ data class PaletteIndexData(
     val folders: List<Pair<String, String>> = emptyList(), // folderId -> name
     val notes: List<Triple<String, String, String>> = emptyList(), // noteId, title, preview
     val shortcuts: List<Triple<String, String, String>> = emptyList(), // id, label, uri
+    val deckProfiles: List<Triple<String, String, String>> = emptyList(), // profileId, name, description
 )
 
 /**
  * Pure Spotlight-style engine supporting fuzzy search, inline math & unit conversions,
- * and `note:` / `todo:` quick-capture parsing.
+ * Smart Deck profile switching, and `note:` / `todo:` quick-capture parsing.
  */
 object CommandPaletteEngine {
 
@@ -77,6 +86,15 @@ object CommandPaletteEngine {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) {
             val defaults = mutableListOf<CommandResultItem>()
+            index.deckProfiles.take(2).forEachIndexed { idx, (id, name, desc) ->
+                defaults += CommandResultItem.SwitchDeckProfile(
+                    id = "deck_$id",
+                    profileId = id,
+                    title = "Switch Deck: $name",
+                    subtitle = desc.ifBlank { "Smart Deck Profile" },
+                    score = 450 - idx,
+                )
+            }
             index.folders.take(4).forEachIndexed { idx, (id, name) ->
                 defaults += CommandResultItem.OpenFolder("folder_$id", id, name, "Smart Folder", 400 - idx)
             }
@@ -94,7 +112,24 @@ object CommandPaletteEngine {
         // 2. Unit conversion or inline math (`=24*7`, `128*4`, `72f to c`, `10km to mi`)
         evaluateMathOrUnit(trimmed)?.let { results += it }
 
-        // 3. Fuzzy search Smart Folders, Shortcuts, Notes, and Apps
+        // 3. Fuzzy search Smart Decks, Smart Folders, Shortcuts, Notes, and Apps
+        index.deckProfiles.forEach { (id, name, desc) ->
+            val score = maxOf(
+                fuzzyScore(trimmed, name),
+                fuzzyScore(trimmed, "deck $name"),
+                fuzzyScore(trimmed, "switch deck $name"),
+                fuzzyScore(trimmed, desc) / 2,
+            )
+            if (score > 0) {
+                results += CommandResultItem.SwitchDeckProfile(
+                    id = "deck_$id",
+                    profileId = id,
+                    title = "Switch Deck: $name",
+                    subtitle = desc.ifBlank { "Smart Deck Profile" },
+                    score = score + 50,
+                )
+            }
+        }
         index.folders.forEach { (id, name) ->
             val score = fuzzyScore(trimmed, name)
             if (score > 0) {

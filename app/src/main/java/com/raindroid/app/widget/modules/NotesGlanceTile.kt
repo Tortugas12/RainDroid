@@ -51,6 +51,7 @@ fun NotesGlanceTile(
         appearance = appearance,
         defaultTitle = activeNote?.title ?: "Pinned Notes",
         iconRes = RainDroidIcons.Note,
+        verticalAlignment = Alignment.Top,
         modifier = modifier.clickable(
             actionRunCallback<OpenCardDetailPopupActionCallback>(
                 actionParametersOf(

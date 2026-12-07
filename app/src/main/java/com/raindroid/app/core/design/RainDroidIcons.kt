@@ -65,6 +65,8 @@ object RainDroidIcons {
     @DrawableRes val Add: Int = R.drawable.ic_rd_add
     @DrawableRes val Close: Int = R.drawable.ic_rd_close
     @DrawableRes val Back: Int = R.drawable.ic_rd_back
+    @DrawableRes val ChevronLeft: Int = R.drawable.ic_rd_back
+    @DrawableRes val ChevronRight: Int = R.drawable.ic_rd_chevron_right
     @DrawableRes val Check: Int = R.drawable.ic_rd_check
     @DrawableRes val Delete: Int = R.drawable.ic_rd_delete
     @DrawableRes val Edit: Int = R.drawable.ic_rd_edit

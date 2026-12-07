@@ -41,6 +41,7 @@ object WidgetActionKeys {
     val APP_WIDGET_ID = ActionParameters.Key<Int>("app_widget_id")
     val TILE_ID = ActionParameters.Key<String>("tile_id")
     val MODULE_TYPE = ActionParameters.Key<String>("module_type")
+    val STACK_DELTA = ActionParameters.Key<Int>("stack_delta")
 }
 
 class LaunchAppActionCallback : ActionCallback {
@@ -280,7 +281,8 @@ class CycleStackedTileActionCallback : ActionCallback {
 
         val app = context.applicationContext as? RainDroidApplication ?: return
         val config = app.container.widgetConfigRepository.getExistingConfig(appWidgetId) ?: return
-        val updatedSpec = GridLayoutReducer.cycleStackedTile(config.canvasSpec, tileId)
+        val delta = parameters[WidgetActionKeys.STACK_DELTA] ?: 1
+        val updatedSpec = GridLayoutReducer.cycleStackedTile(config.canvasSpec, tileId, delta)
         app.container.widgetConfigRepository.saveConfig(config.copy(canvasSpec = updatedSpec))
         app.container.widgetSyncCoordinator.requestImmediateWidgetRefresh(appWidgetId, "stacked_tile_cycled")
     }

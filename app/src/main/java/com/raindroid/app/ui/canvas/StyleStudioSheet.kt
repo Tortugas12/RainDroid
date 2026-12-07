@@ -40,7 +40,11 @@ import com.raindroid.app.widget.CustomBannerTileConfig
 import com.raindroid.app.widget.DecodedWidgetConfig
 import com.raindroid.app.widget.GridTileSpec
 import com.raindroid.app.widget.MediaTileConfig
+import com.raindroid.app.widget.QuickDockCardStyle
+import com.raindroid.app.widget.QuickDockTileConfig
+import com.raindroid.app.widget.StackPagerStyle
 import com.raindroid.app.widget.TileConfigCodec
+import com.raindroid.app.widget.WeatherTileConfig
 import com.raindroid.app.widget.WidgetModuleType
 
 enum class InspectorTab(val title: String) {
@@ -66,6 +70,7 @@ fun TileStyleInspectorPanel(
     onUpdateTileData: (tileId: String, customJson: String?, folderId: String?, updateFolder: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onUpdateTileStack: (tileId: String, stackedModules: List<WidgetModuleType>) -> Unit = { _, _ -> },
+    onUpdateStackPagerStyle: (tileId: String, style: StackPagerStyle) -> Unit = { _, _ -> },
     initialTab: InspectorTab = InspectorTab.SURFACE,
 ) {
     var tabIdx by remember(tile.id, initialTab) { mutableIntStateOf(initialTab.ordinal) }
@@ -195,7 +200,7 @@ fun TileStyleInspectorPanel(
 
             InspectorTab.CARD_DATA -> {
                 when (tile.moduleType) {
-                    WidgetModuleType.SMART_FOLDER, WidgetModuleType.QUICK_DOCK -> {
+                    WidgetModuleType.SMART_FOLDER -> {
                         Text(text = "Linked Smart Folder", style = MaterialTheme.typography.labelLarge)
                         if (folders.isEmpty()) {
                             Text(
@@ -216,6 +221,61 @@ fun TileStyleInspectorPanel(
                                 }
                             }
                         }
+
+                        val dockCfg = TileConfigCodec.decodeQuickDock(tile.customConfigJson)
+                        Text(text = "Card Layout", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            QuickDockCardStyle.entries.forEach { style ->
+                                FilterChip(
+                                    selected = dockCfg.cardStyle == style,
+                                    onClick = {
+                                        onUpdateTileData(
+                                            tile.id,
+                                            TileConfigCodec.encodeQuickDock(dockCfg.copy(cardStyle = style)),
+                                            tile.folderId,
+                                            false,
+                                        )
+                                    },
+                                    label = { Text(text = style.displayName) },
+                                )
+                            }
+                        }
+
+                        if (dockCfg.cardStyle == QuickDockCardStyle.LAUNCHER_STRIP) {
+                            Text(text = "Max Direct Apps", style = MaterialTheme.typography.labelLarge)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(2, 3, 4, 5).forEach { count ->
+                                    FilterChip(
+                                        selected = dockCfg.maxSlots == count,
+                                        onClick = {
+                                            onUpdateTileData(
+                                                tile.id,
+                                                TileConfigCodec.encodeQuickDock(QuickDockTileConfig(dockCfg.cardStyle, count)),
+                                                tile.folderId,
+                                                false,
+                                            )
+                                        },
+                                        label = { Text(text = "$count") },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    WidgetModuleType.WEATHER -> {
+                        val cfg = TileConfigCodec.decodeWeather(tile.customConfigJson)
+                        InspectorSwitchRow(
+                            label = "Show 3-Day Forecast",
+                            checked = cfg.showForecast,
+                            onCheckedChange = { enabled ->
+                                onUpdateTileData(
+                                    tile.id,
+                                    TileConfigCodec.encodeWeather(WeatherTileConfig(showForecast = enabled)),
+                                    null,
+                                    false,
+                                )
+                            },
+                        )
                     }
 
                     WidgetModuleType.COUNTDOWN -> {
@@ -435,7 +495,7 @@ fun TileStyleInspectorPanel(
                     style = MaterialTheme.typography.labelLarge,
                 )
                 Text(
-                    text = "Stack up to 3 cards in this slot and tap the corner dots on your home screen to flip between them.",
+                    text = "Stack up to 3 cards in this slot and tap the prev/next arrows on your home screen to switch.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -465,6 +525,21 @@ fun TileStyleInspectorPanel(
                                 )
                             },
                         )
+                    }
+                }
+                if (currentStack.size > 1) {
+                    Text(text = "Pager Control Style", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        StackPagerStyle.entries.forEach { style ->
+                            FilterChip(
+                                selected = tile.stackPagerStyle == style,
+                                onClick = { onUpdateStackPagerStyle(tile.id, style) },
+                                label = { Text(text = style.displayName) },
+                            )
+                        }
                     }
                 }
             }

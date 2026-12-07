@@ -39,6 +39,7 @@ fun WeatherGlanceTile(
     lastError: String,
     appWidgetId: Int,
     tileId: String,
+    showForecast: Boolean = true,
     locale: Locale = Locale.US,
     modifier: GlanceModifier = GlanceModifier,
 ) {
@@ -111,7 +112,7 @@ fun WeatherGlanceTile(
             }
         }
 
-        if (snapshot.daily.isNotEmpty()) {
+        if (showForecast && snapshot.daily.isNotEmpty()) {
             Spacer(modifier = GlanceModifier.height(6.dp))
             Row(modifier = GlanceModifier.fillMaxWidth()) {
                 snapshot.daily.take(3).forEach { day ->

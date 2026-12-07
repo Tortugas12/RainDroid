@@ -79,7 +79,6 @@ import com.raindroid.app.widget.modules.GlanceNoteDisplay
 import com.raindroid.app.widget.modules.MediaGlanceTile
 import com.raindroid.app.widget.modules.NotesGlanceTile
 import com.raindroid.app.widget.modules.NotificationsGlanceTile
-import com.raindroid.app.widget.modules.QuickDockGlanceTile
 import com.raindroid.app.widget.modules.TelemetryGlanceTile
 import com.raindroid.app.widget.modules.WeatherGlanceTile
 import com.raindroid.app.widget.modules.toGlanceColorProvider
@@ -190,7 +189,10 @@ class RainDroidGlanceWidget(
         val itemsByFolder = allItems.groupBy { it.folderId }
         val folderDisplays = LinkedHashMap<String, GlanceFolderDisplay>()
         val packagesToLoadIcons = LinkedHashSet<String>()
-        val hasQuickDock = config.canvasSpec.tiles.any { it.effectiveModuleType() == WidgetModuleType.QUICK_DOCK }
+        val hasQuickDock = config.canvasSpec.tiles.any { tile ->
+            tile.effectiveModuleType() == WidgetModuleType.SMART_FOLDER ||
+                WidgetModuleType.SMART_FOLDER in tile.stackedModules
+        }
 
         foldersRaw.forEach { folder ->
             val mode = runCatching { FolderPresentationMode.valueOf(folder.presentationMode) }
@@ -556,16 +558,20 @@ private fun RenderGlanceTile(
                 locale = snapshot.locale,
                 modifier = mod,
             )
-            WidgetModuleType.WEATHER -> WeatherGlanceTile(
-                appearance = appearance,
-                snapshot = snapshot.weather,
-                useCelsius = snapshot.preferences.weatherUseCelsius,
-                lastError = snapshot.preferences.weatherLastError,
-                appWidgetId = snapshot.config.appWidgetId,
-                tileId = tile.id,
-                locale = snapshot.locale,
-                modifier = mod,
-            )
+            WidgetModuleType.WEATHER -> {
+                val weatherCfg = TileConfigCodec.decodeWeather(tile.customConfigJson)
+                WeatherGlanceTile(
+                    appearance = appearance,
+                    snapshot = snapshot.weather,
+                    useCelsius = snapshot.preferences.weatherUseCelsius,
+                    lastError = snapshot.preferences.weatherLastError,
+                    appWidgetId = snapshot.config.appWidgetId,
+                    tileId = tile.id,
+                    showForecast = weatherCfg.showForecast,
+                    locale = snapshot.locale,
+                    modifier = mod,
+                )
+            }
             WidgetModuleType.CALENDAR -> CalendarGlanceTile(
                 appearance = appearance,
                 events = snapshot.calendarEvents,
@@ -622,26 +628,15 @@ private fun RenderGlanceTile(
                 modifier = mod,
             )
             WidgetModuleType.SMART_FOLDER -> {
+                val dockCfg = TileConfigCodec.decodeQuickDock(tile.customConfigJson)
                 val folder = tile.folderId?.let { snapshot.folders[it] } ?: snapshot.folders.values.firstOrNull()
                 FolderGlanceTile(
                     appearance = appearance,
                     folder = folder,
+                    dockConfig = dockCfg,
                     appWidgetId = snapshot.config.appWidgetId,
                     expandedFolderId = expandedFolderId,
                     appIcons = snapshot.bitmaps.appIcons,
-                    modifier = mod,
-                )
-            }
-            WidgetModuleType.QUICK_DOCK -> {
-                val dockCfg = TileConfigCodec.decodeQuickDock(tile.customConfigJson)
-                val folder = (dockCfg.folderId ?: tile.folderId)?.let { snapshot.folders[it] }
-                    ?: snapshot.folders.values.firstOrNull()
-                QuickDockGlanceTile(
-                    appearance = appearance,
-                    folder = folder,
-                    appWidgetId = snapshot.config.appWidgetId,
-                    appIcons = snapshot.bitmaps.appIcons,
-                    maxSlots = dockCfg.maxSlots,
                     modifier = mod,
                 )
             }
@@ -689,43 +684,161 @@ private fun RenderGlanceTile(
     } else {
         val stack = tile.effectiveStack()
         val activeIdx = ((tile.activeStackIndex % stack.size) + stack.size) % stack.size
-        Box(modifier = modifier, contentAlignment = Alignment.BottomEnd) {
+        val alignment = if (tile.stackPagerStyle == StackPagerStyle.BOTTOM_INLINE) {
+            Alignment.BottomCenter
+        } else {
+            Alignment.BottomEnd
+        }
+        Box(modifier = modifier, contentAlignment = alignment) {
             tileBody(GlanceModifier.fillMaxSize())
-            // Minimal dot-indicator pill in corner; tap cycles to next stacked module in slot
-            Row(
+            StackedCardPagerOverlay(
+                tile = tile,
+                activeIdx = activeIdx,
+                stackCount = stack.size,
+                appearance = appearance,
+                appWidgetId = snapshot.config.appWidgetId,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StackedCardPagerOverlay(
+    tile: GridTileSpec,
+    activeIdx: Int,
+    stackCount: Int,
+    appearance: ResolvedCardAppearance,
+    appWidgetId: Int,
+) {
+    val prevAction = actionRunCallback<CycleStackedTileActionCallback>(
+        actionParametersOf(
+            WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+            WidgetActionKeys.TILE_ID to tile.id,
+            WidgetActionKeys.STACK_DELTA to -1,
+        ),
+    )
+    val nextAction = actionRunCallback<CycleStackedTileActionCallback>(
+        actionParametersOf(
+            WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+            WidgetActionKeys.TILE_ID to tile.id,
+            WidgetActionKeys.STACK_DELTA to 1,
+        ),
+    )
+
+    when (tile.stackPagerStyle) {
+        StackPagerStyle.CORNER_STACKED -> {
+            Column(
                 modifier = GlanceModifier
                     .padding(4.dp)
-                    .cornerRadius(999.dp)
-                    .background(Color(ColorMath.withAlpha(0xFF0A0E14.toInt(), 0.72f)))
-                    .clickable(
-                        actionRunCallback<CycleStackedTileActionCallback>(
-                            actionParametersOf(
-                                WidgetActionKeys.APP_WIDGET_ID to snapshot.config.appWidgetId,
-                                WidgetActionKeys.TILE_ID to tile.id,
-                            ),
-                        ),
+                    .cornerRadius(12.dp)
+                    .background(Color(ColorMath.withAlpha(0xFF0A0E14.toInt(), 0.78f)))
+                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PagerArrowButton(
+                        iconRes = RainDroidIcons.ChevronLeft,
+                        contentDescription = "Previous card",
+                        appearance = appearance,
+                        action = prevAction,
                     )
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                    Spacer(modifier = GlanceModifier.width(4.dp))
+                    PagerArrowButton(
+                        iconRes = RainDroidIcons.ChevronRight,
+                        contentDescription = "Next card",
+                        appearance = appearance,
+                        action = nextAction,
+                    )
+                }
+                Spacer(modifier = GlanceModifier.height(3.dp))
+                PagerDotsRow(
+                    activeIdx = activeIdx,
+                    stackCount = stackCount,
+                    appearance = appearance,
+                )
+            }
+        }
+        StackPagerStyle.BOTTOM_INLINE -> {
+            Row(
+                modifier = GlanceModifier
+                    .padding(bottom = 4.dp)
+                    .cornerRadius(999.dp)
+                    .background(Color(ColorMath.withAlpha(0xFF0A0E14.toInt(), 0.78f)))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                stack.indices.forEach { idx ->
-                    if (idx > 0) Spacer(modifier = GlanceModifier.width(3.dp))
-                    Box(
-                        modifier = GlanceModifier
-                            .size(if (idx == activeIdx) 6.dp else 4.dp)
-                            .cornerRadius(3.dp)
-                            .background(
-                                Color(
-                                    if (idx == activeIdx) {
-                                        appearance.accentArgb
-                                    } else {
-                                        ColorMath.withAlpha(appearance.onSurfaceArgb, 0.45f)
-                                    },
-                                ),
-                            ),
-                    ) {}
-                }
+                PagerArrowButton(
+                    iconRes = RainDroidIcons.ChevronLeft,
+                    contentDescription = "Previous card",
+                    appearance = appearance,
+                    action = prevAction,
+                )
+                Spacer(modifier = GlanceModifier.width(5.dp))
+                PagerDotsRow(
+                    activeIdx = activeIdx,
+                    stackCount = stackCount,
+                    appearance = appearance,
+                )
+                Spacer(modifier = GlanceModifier.width(5.dp))
+                PagerArrowButton(
+                    iconRes = RainDroidIcons.ChevronRight,
+                    contentDescription = "Next card",
+                    appearance = appearance,
+                    action = nextAction,
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun PagerArrowButton(
+    iconRes: Int,
+    contentDescription: String,
+    appearance: ResolvedCardAppearance,
+    action: androidx.glance.action.Action,
+) {
+    Box(
+        modifier = GlanceModifier
+            .width(26.dp)
+            .height(22.dp)
+            .cornerRadius(8.dp)
+            .background(Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.14f)))
+            .clickable(action),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            provider = ImageProvider(iconRes),
+            contentDescription = contentDescription,
+            colorFilter = ColorFilter.tint(0xFFF8FAFC.toInt().toGlanceColorProvider()),
+            modifier = GlanceModifier.size(13.dp),
+        )
+    }
+}
+
+@Composable
+private fun PagerDotsRow(
+    activeIdx: Int,
+    stackCount: Int,
+    appearance: ResolvedCardAppearance,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        for (idx in 0 until stackCount) {
+            if (idx > 0) Spacer(modifier = GlanceModifier.width(3.dp))
+            Box(
+                modifier = GlanceModifier
+                    .size(if (idx == activeIdx) 6.dp else 4.dp)
+                    .cornerRadius(3.dp)
+                    .background(
+                        Color(
+                            if (idx == activeIdx) {
+                                appearance.accentArgb
+                            } else {
+                                ColorMath.withAlpha(appearance.onSurfaceArgb, 0.45f)
+                            },
+                        ),
+                    ),
+            ) {}
         }
     }
 }

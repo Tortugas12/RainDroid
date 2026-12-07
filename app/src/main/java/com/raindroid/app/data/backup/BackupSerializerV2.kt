@@ -11,6 +11,7 @@ import com.raindroid.app.data.db.StylePresetEntity
 import com.raindroid.app.data.db.WidgetConfigEntity
 import com.raindroid.app.data.prefs.AppPreferencesSnapshot
 import com.raindroid.app.widget.GridCanvasSpec
+import com.raindroid.app.widget.GridLayoutReducer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -188,11 +189,20 @@ object BackupSerializerV2 {
 
     fun importFullBackup(rawJson: String): Result<RainDroidBackupV2> {
         return runCatching {
-            val decoded = json.decodeFromString<RainDroidBackupV2>(rawJson)
+            val decoded = json.decodeFromString<RainDroidBackupV2>(
+                GridLayoutReducer.migrateLegacyCanvasJson(rawJson),
+            )
             require(decoded.schemaVersion in 1..2) {
                 "Unsupported RainDroid backup schema version: ${decoded.schemaVersion}"
             }
-            decoded
+            decoded.copy(
+                widgets = decoded.widgets.map {
+                    it.copy(canvasSpecJson = GridLayoutReducer.migrateLegacyCanvasJson(it.canvasSpecJson))
+                },
+                stylePresets = decoded.stylePresets.map {
+                    it.copy(sampleCanvasSpecJson = GridLayoutReducer.migrateLegacyCanvasJson(it.sampleCanvasSpecJson))
+                },
+            )
         }
     }
 
@@ -216,7 +226,9 @@ object BackupSerializerV2 {
 
     fun importSkinPack(rawJson: String): Result<RainSkinPackage> {
         return runCatching {
-            val decoded = json.decodeFromString<RainSkinPackage>(rawJson)
+            val decoded = json.decodeFromString<RainSkinPackage>(
+                GridLayoutReducer.migrateLegacyCanvasJson(rawJson),
+            )
             require(decoded.format == "rainskin") {
                 "Invalid skin file format: expected 'rainskin', got '${decoded.format}'"
             }

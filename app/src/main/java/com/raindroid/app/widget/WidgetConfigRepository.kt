@@ -106,8 +106,11 @@ class WidgetConfigRepository(
             .getOrDefault(WidgetArchetype.FULL_DECK)
         val surface = runCatching { SurfaceStyle.valueOf(entity.containerSurfaceStyle) }
             .getOrDefault(SurfaceStyle.FROSTED_GLASS)
-        val canvas = runCatching { json.decodeFromString<GridCanvasSpec>(entity.canvasSpecJson) }
-            .getOrDefault(defaultCanvasForArchetype(archetype, null))
+        val canvas = runCatching {
+            json.decodeFromString<GridCanvasSpec>(
+                GridLayoutReducer.migrateLegacyCanvasJson(entity.canvasSpecJson),
+            )
+        }.getOrDefault(defaultCanvasForArchetype(archetype, null))
         val tokens = runCatching { json.decodeFromString<ThemeTokens>(entity.themeTokensJson) }
             .getOrDefault(BuiltInSkinPacks.frostedGlassDeck.themeTokens)
         return WidgetDesignTemplate(
@@ -130,9 +133,7 @@ class WidgetConfigRepository(
     ): DecodedWidgetConfig {
         val normalizedCanvas = template.canvasSpec.copy(
             tiles = template.canvasSpec.tiles.map { t ->
-                if ((t.moduleType == WidgetModuleType.SMART_FOLDER || t.moduleType == WidgetModuleType.QUICK_DOCK) &&
-                    t.folderId == null
-                ) {
+                if (t.moduleType == WidgetModuleType.SMART_FOLDER && t.folderId == null) {
                     t.copy(folderId = defaultFolderId)
                 } else {
                     t
@@ -194,8 +195,11 @@ class WidgetConfigRepository(
             .getOrDefault(WidgetArchetype.FULL_DECK)
         val surface = runCatching { SurfaceStyle.valueOf(entity.containerSurfaceStyle) }
             .getOrDefault(SurfaceStyle.FROSTED_GLASS)
-        val canvas = runCatching { json.decodeFromString<GridCanvasSpec>(entity.canvasSpecJson) }
-            .getOrDefault(defaultCanvasForArchetype(archetype, null))
+        val canvas = runCatching {
+            json.decodeFromString<GridCanvasSpec>(
+                GridLayoutReducer.migrateLegacyCanvasJson(entity.canvasSpecJson),
+            )
+        }.getOrDefault(defaultCanvasForArchetype(archetype, null))
         val tokens = runCatching { json.decodeFromString<ThemeTokens>(entity.themeTokensJson) }
             .getOrDefault(BuiltInSkinPacks.frostedGlassDeck.themeTokens)
 

@@ -27,7 +27,7 @@
     <string name="preview_media_title">Now Playing</string>
     <string name="preview_media_sub">Spotify · Ready</string>
     <string name="preview_telemetry_line" formatted="false">BAT 86% · RAM 52% · DSK 64%</string>
-    <string name="preview_folder_title">Quick Deck</string>
+    <string name="preview_folder_title">Quick Dock</string>
     <string name="preview_folder_sub">Apps &amp; Hidden Widgets</string>
     <string name="preview_command_hint">Search apps, folders, math…</string>
     <string name="widget_host_render_error">Unable to render widget view</string>

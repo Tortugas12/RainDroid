@@ -146,7 +146,7 @@ object BuiltInWidgetTemplates {
                 ),
                 GridTileSpec("tpl_fp_notes", WidgetModuleType.NOTES, 0, 1, 2, 2),
                 GridTileSpec("tpl_fp_cal", WidgetModuleType.CALENDAR, 2, 1, 2, 1),
-                GridTileSpec("tpl_fp_dock", WidgetModuleType.QUICK_DOCK, 2, 2, 2, 1),
+                GridTileSpec("tpl_fp_dock", WidgetModuleType.SMART_FOLDER, 2, 2, 2, 1),
             ),
         ),
     )

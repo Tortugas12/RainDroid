@@ -408,7 +408,7 @@ class AppLauncherRepository(
     suspend fun ensureStarterFoldersSeeded() {
         if (smartFolderDao.getFolders().isNotEmpty()) return
         val deck = createFolder(
-            name = "Quick Deck",
+            name = "Quick Dock",
             iconName = "widget_drawer",
             tintHex = "#38BDF8",
             presentationMode = FolderPresentationMode.POPUP_OVERLAY,

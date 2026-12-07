@@ -7,6 +7,7 @@ import androidx.glance.GlanceModifier
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.layout.Alignment
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxWidth
@@ -44,6 +45,7 @@ fun CalendarGlanceTile(
         appearance = appearance,
         defaultTitle = "Calendar",
         iconRes = RainDroidIcons.Calendar,
+        verticalAlignment = Alignment.Top,
         modifier = modifier.clickable(
             actionRunCallback<OpenCardDetailPopupActionCallback>(
                 actionParametersOf(

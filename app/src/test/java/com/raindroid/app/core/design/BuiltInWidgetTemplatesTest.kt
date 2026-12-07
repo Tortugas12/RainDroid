@@ -21,8 +21,8 @@ class BuiltInWidgetTemplatesTest {
     }
 
     @Test
-    fun exposesSixteenBuiltInCardsAndHumanReadableEnumLabels() {
-        assertEquals(16, WidgetModuleType.entries.size)
+    fun exposesFifteenBuiltInCardsAndHumanReadableEnumLabels() {
+        assertEquals(15, WidgetModuleType.entries.size)
         SurfaceStyle.entries.forEach { assertFalse(it.displayName.contains("_")) }
         MeterStyle.entries.forEach { assertFalse(it.displayName.contains("_")) }
         FontFamilyChoice.entries.forEach { assertFalse(it.displayName.contains("_")) }

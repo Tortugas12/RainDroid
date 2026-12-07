@@ -1,6 +1,6 @@
-# RainDroid Architecture & Engineering Invariants (`v2.1.0`)
+# RainDroid Architecture & Engineering Invariants (`v2.2.0`)
 
-> Living architectural specification for **RainDroid** (`com.raindroid.app`), an Android 17 (`compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 26`) Rainmeter-inspired Glance-to-Popup HUD canvas, Media Engine, Smart Decks auto-switcher, `AppWidgetHost` Smart Folder deck, Webhook automation dashboard, and Spotlight assistant.
+> Living architectural specification for **RainDroid** (`com.raindroid.app`), an Android 17 (`compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 26`) Rainmeter-inspired Glance-to-Popup HUD canvas, Quick Dock launcher, Media Engine, Smart Decks auto-switcher, `AppWidgetHost` Smart Folder deck, Webhook automation dashboard, and Spotlight assistant.
 
 ---
 
@@ -15,20 +15,24 @@
 2. **True Proportional 2D Grid Engine & Glance Size Invariant (`widget/`)**
    - `GridGeometryCalculator` drives both Compose (`InteractiveGridCanvas`, `CanvasMiniaturePreview`) and Jetpack Glance (`RainDroidGlanceWidget`), computing exact `widthDp` and `heightDp` per slot (`GlanceModifier.width(slot.widthDp.dp).height(slot.heightDp.dp)`).
    - **BANNED ANTI-PATTERN — Child `fillMaxSize()` / `fillMaxWidth()` Overwrite**: `RainGlanceTileContainer` and all `*GlanceTile` root composables **must never** chain `.fillMaxSize()` or `.fillMaxWidth()` onto the passed `modifier`. In Glance `RemoteViews`, the last size modifier wins (`MATCH_PARENT`), which collapses sibling columns in a `Row` or stacked slots in a `Column` to `0 px`.
+   - **Top-Aligned List Tiles**: `CalendarGlanceTile` and `NotesGlanceTile` explicitly pass `verticalAlignment = Alignment.Top` (`Arrangement.Top` in `InteractiveGridCanvas`) so agenda rows and checklists anchor cleanly at the top edge.
+   - **Per-Card Config Codecs (`TileConfigCodec`)**: `WeatherTileConfig(showForecast)` controls whether the 3-day forecast strip renders on both Glance and Canvas preview; `QuickDockTileConfig(cardStyle, maxSlots)` controls Quick Dock layout (`LAUNCHER_STRIP` vs. `COMPACT_BUTTON`).
+   - **Legacy Canvas JSON Migration**: `GridLayoutReducer.migrateLegacyCanvasJson` maps removed `"QUICK_DOCK"` enum values to `"SMART_FOLDER"` across all Room, draft, backup, and `.rainskin.json` decode sites.
    - **Native Live Clock**: `ClockGlanceTile` uses `AndroidRemoteViews` with `R.layout.glance_digital_clock` (`<TextClock>`) so time updates every minute natively without waking WorkManager.
 
-3. **Glance-to-Popup HUD Contract (`ui/popup/`)**
-   - Home-screen Glance cards stay minimal and scannable.
-   - `MediaGlanceTile` is a pure HUD card (artwork, title, artist, source badge, playing state); tapping anywhere opens `MediaHubPopupActivity`.
-   - `CardDetailPopupActivity` is the unified translucent popup host (using `AnchorPositionMath` + widget theme tokens) for `CLOCK` / `ANALOG_CLOCK` (live clock, Stopwatch, Quick Timer, Open Clock), `CALENDAR` (interactive monthly grid + Open Calendar), `WEATHER` (current + 5-day Open-Meteo forecast + Refresh), `TELEMETRY` / `BATTERY_DETAIL` (live stats + Battery Settings), `NOTES` (interactive checklist + quick-add), and `NOTIFICATIONS` (tappable app-launching list + listener status).
-   - `OpenClockAppActionCallback` and `OpenCalendarAppActionCallback` use `ContentUris.appendId(..., System.currentTimeMillis())` and `<queries>` declarations in `AndroidManifest.xml` for reliable native app launches.
+3. **Stacked Multi-Page Widget Slots (`widget/`)**
+   - Up to 3 modules can be stacked in a single `GridTileSpec` (`stackedModules`, `activeStackIndex`, `stackPagerStyle`).
+   - **Dedicated Arrow Tap Targets**: `RainDroidGlanceWidget` renders separately clickable Prev (`-1`) and Next (`+1`) chevron buttons (`CycleStackedTileActionCallback` + `WidgetActionKeys.STACK_DELTA`) with indicator dots, configurable per card via `StackPagerStyle.CORNER_STACKED` (bottom-right arrows with dots underneath) or `StackPagerStyle.BOTTOM_INLINE` (bottom-center single-line `< • • >`).
 
-4. **Sparse-Grid Smart Folders (`data/db/`, `data/repo/`, `ui/popup/`, `ui/studio/`)**
+4. **Unified Quick Dock & Ordered Smart Folder Popup (`ui/popup/`, `data/repo/`)**
+   - `WidgetModuleType.SMART_FOLDER` (**Quick Dock**) is the single unified folder/launcher card (`QUICK_DOCK` removed). On the home-screen card, `LAUNCHER_STRIP` displays **only** `APP` and `SHORTCUT` items for 1-tap launching plus a dedicated right-edge **Dock** button to open `DeckPopupActivity`; `COMPACT_BUTTON` (or empty-apps fallback) displays a sleek full-card `"Open Dock"` launcher.
+   - `DeckPopupSectionReducer.buildOrderedSections` groups folder items strictly by persisted `sortOrder`, coalescing consecutive `APP`/`SHORTCUT` entries into sparse grids (`FolderGridLayoutReducer`) while keeping `INTERNAL_WIDGET` and `EXTERNAL_APPWIDGET_HOOK` items at their exact vertical position.
    - Room 3 database (`version = 4`, `RainDroidDatabase`) stores `gridSlot: Int` (`-1` = auto-assign) on `DeckFolderItemEntity` (`MIGRATION_3_4`).
-   - `FolderGridLayoutReducer` maps folder items onto a sparse 2D grid (`List<DeckFolderItemEntity?>`) supporting empty spaces (`null` cells) and 1-tap swap/move (`moveItemToSlot`).
-   - `DeckPopupActivity` renders empty slots as `Spacer(Modifier.weight(1f))`, preserving custom user-arranged layouts.
 
-5. **Canvas Editor Lifecycle & Repo Hygiene (`ui/canvas/`, `gradle/`)**
+5. **Glance-to-Popup HUD Contract (`ui/popup/`)**
+   - `MediaGlanceTile` is a pure HUD card; tapping anywhere opens `MediaHubPopupActivity`.
+   - `CardDetailPopupActivity` is the unified translucent popup host for `CLOCK` / `ANALOG_CLOCK`, `CALENDAR`, `WEATHER`, `TELEMETRY` / `BATTERY_DETAIL`, `NOTES`, and `NOTIFICATIONS`.
+
+6. **Canvas Editor Lifecycle & Repo Hygiene (`ui/canvas/`, `gradle/`)**
    - `WidgetCanvasActivity` preserves in-progress edits across rotation/unfolding (`rememberSaveable`), guards unsaved changes with a `BackHandler` confirmation dialog, and offers **Save & Pin** for unpinned designs.
-   - `BaseRainDroidWidgetReceiver.onUpdate` uses `goAsync()` when applying `PinWidgetConfirmedReceiver.tryApplyPendingPinDesign`.
    - Build outputs (`*.apk`) and `*_modifications_rev_*.md` are gitignored; `gradle/gradle-daemon-jvm.properties` pins `toolchainVersion=21`.

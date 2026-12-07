@@ -123,7 +123,9 @@ internal object CanvasDraftCodec {
     )
 
     fun decode(raw: String): DecodedWidgetConfig? = runCatching {
-        val snap = json.decodeFromString<CanvasDraftSnapshot>(raw)
+        val snap = json.decodeFromString<CanvasDraftSnapshot>(
+            GridLayoutReducer.migrateLegacyCanvasJson(raw),
+        )
         DecodedWidgetConfig(
             appWidgetId = snap.appWidgetId,
             displayName = snap.displayName,
@@ -890,6 +892,11 @@ private fun DirectManipulationCanvasScreen(
                                                 config.copy(canvasSpec = GridLayoutReducer.updateTileStack(config.canvasSpec, id, stack)),
                                             )
                                         },
+                                        onUpdateStackPagerStyle = { id, style ->
+                                            onUpdateConfig(
+                                                config.copy(canvasSpec = GridLayoutReducer.updateTileStackPagerStyle(config.canvasSpec, id, style)),
+                                            )
+                                        },
                                     )
                                 } else {
                                     WidgetSkinSettingsPanel(
@@ -955,6 +962,11 @@ private fun DirectManipulationCanvasScreen(
                             onUpdateTileStack = { id, stack ->
                                 onUpdateConfig(
                                     config.copy(canvasSpec = GridLayoutReducer.updateTileStack(config.canvasSpec, id, stack)),
+                                )
+                            },
+                            onUpdateStackPagerStyle = { id, style ->
+                                onUpdateConfig(
+                                    config.copy(canvasSpec = GridLayoutReducer.updateTileStackPagerStyle(config.canvasSpec, id, style)),
                                 )
                             },
                         )
@@ -1033,7 +1045,7 @@ private fun DirectManipulationCanvasScreen(
                             row = pendingCellTarget?.second ?: 0,
                             colSpan = module.defaultColSpan,
                             rowSpan = module.defaultRowSpan,
-                            folderId = if (module == WidgetModuleType.SMART_FOLDER || module == WidgetModuleType.QUICK_DOCK) {
+                            folderId = if (module == WidgetModuleType.SMART_FOLDER) {
                                 folders.firstOrNull()?.folderId
                             } else {
                                 null

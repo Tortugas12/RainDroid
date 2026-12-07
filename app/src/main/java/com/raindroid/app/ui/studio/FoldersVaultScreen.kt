@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -641,6 +643,7 @@ fun FoldersVaultScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SmartFolderVaultCard(
     folder: SmartFolderEntity,
@@ -658,7 +661,7 @@ private fun SmartFolderVaultCard(
 ) {
     val tint = Color(ColorMath.parseHex(folder.tintHex))
     val modeLabel = if (folder.presentationMode == FolderPresentationMode.POPUP_OVERLAY.name) {
-        "Floating Deck"
+        "Floating Dock"
     } else {
         "Inline Tray"
     }
@@ -684,7 +687,7 @@ private fun SmartFolderVaultCard(
                 )
             }
             TextButton(onClick = onToggleMode) {
-                Text(text = modeLabel)
+                Text(text = modeLabel, maxLines = 1, softWrap = false)
             }
             IconButton(onClick = onDeleteFolder) {
                 Icon(
@@ -696,15 +699,27 @@ private fun SmartFolderVaultCard(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onManageItems) {
-                Text(text = "Add Items")
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            OutlinedButton(
+                onClick = onManageItems,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Text(text = "Add Items", maxLines = 1, softWrap = false)
             }
-            OutlinedButton(onClick = onArrangeGrid) {
-                Text(text = "Arrange Grid")
+            OutlinedButton(
+                onClick = onArrangeGrid,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Text(text = "Arrange Grid", maxLines = 1, softWrap = false)
             }
-            Button(onClick = onPreviewPopup) {
-                Text(text = "Open Deck")
+            Button(
+                onClick = onPreviewPopup,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Text(text = "Open Dock", maxLines = 1, softWrap = false)
             }
         }
 

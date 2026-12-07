@@ -173,6 +173,98 @@ class PinningAndStackingTest {
     }
 
     @Test
+    fun cycleStackedTileBidirectionalAndPagerStyleUpdate() {
+        val initialSpec = GridCanvasSpec(
+            tiles = listOf(
+                GridTileSpec(
+                    id = "slot_1",
+                    moduleType = WidgetModuleType.CLOCK,
+                    col = 0,
+                    row = 0,
+                    colSpan = 2,
+                    rowSpan = 1,
+                    stackedModules = listOf(
+                        WidgetModuleType.CLOCK,
+                        WidgetModuleType.WEATHER,
+                        WidgetModuleType.NOTES,
+                    ),
+                ),
+            ),
+        )
+
+        val backFromZero = GridLayoutReducer.cycleStackedTile(initialSpec, "slot_1", delta = -1)
+        assertEquals(2, backFromZero.tiles.first().activeStackIndex)
+        assertEquals(WidgetModuleType.NOTES, backFromZero.tiles.first().effectiveModuleType())
+
+        val backOneMore = GridLayoutReducer.cycleStackedTile(backFromZero, "slot_1", delta = -1)
+        assertEquals(1, backOneMore.tiles.first().activeStackIndex)
+        assertEquals(WidgetModuleType.WEATHER, backOneMore.tiles.first().effectiveModuleType())
+
+        val forwardWrap = GridLayoutReducer.cycleStackedTile(backFromZero, "slot_1", delta = 1)
+        assertEquals(0, forwardWrap.tiles.first().activeStackIndex)
+        assertEquals(WidgetModuleType.CLOCK, forwardWrap.tiles.first().effectiveModuleType())
+
+        val styled = GridLayoutReducer.updateTileStackPagerStyle(
+            spec = initialSpec,
+            tileId = "slot_1",
+            pagerStyle = StackPagerStyle.BOTTOM_INLINE,
+        )
+        assertEquals(StackPagerStyle.BOTTOM_INLINE, styled.tiles.first().stackPagerStyle)
+    }
+
+    @Test
+    fun migrateLegacyQuickDockJsonAndTileConfigCodecsRoundTrip() {
+        val legacyJson = """
+            {
+              "columnsPhone": 4,
+              "columnsDesktop": 6,
+              "minRows": 2,
+              "tiles": [
+                {
+                  "id": "legacy_dock",
+                  "moduleType": "QUICK_DOCK",
+                  "col": 0,
+                  "row": 0,
+                  "colSpan": 4,
+                  "rowSpan": 1,
+                  "folderId": "fld_1",
+                  "stackedModules": ["QUICK_DOCK", "CLOCK"]
+                }
+              ]
+            }
+        """.trimIndent()
+        val migratedJson = GridLayoutReducer.migrateLegacyCanvasJson(legacyJson)
+        assertFalse(migratedJson.contains("\"QUICK_DOCK\""))
+        assertTrue(migratedJson.contains("\"SMART_FOLDER\""))
+
+        val repo = WidgetConfigRepository(NoOpWidgetConfigDao, NoOpStylePresetDao, NoOpSavedDesignDao)
+        val decoded = repo.decode(
+            WidgetConfigEntity(
+                appWidgetId = 99,
+                displayName = "Legacy Dock",
+                canvasSpecJson = legacyJson,
+                themeTokensJson = "{}",
+                updatedAtEpochMs = 0L,
+            ),
+        )
+        val tile = decoded.canvasSpec.tiles.single()
+        assertEquals(WidgetModuleType.SMART_FOLDER, tile.moduleType)
+        assertEquals("fld_1", tile.folderId)
+        assertEquals(listOf(WidgetModuleType.SMART_FOLDER, WidgetModuleType.CLOCK), tile.stackedModules)
+
+        val weatherRaw = TileConfigCodec.encodeWeather(WeatherTileConfig(showForecast = false))
+        assertFalse(TileConfigCodec.decodeWeather(weatherRaw).showForecast)
+        assertTrue(TileConfigCodec.decodeWeather(null).showForecast)
+
+        val dockRaw = TileConfigCodec.encodeQuickDock(
+            QuickDockTileConfig(cardStyle = QuickDockCardStyle.COMPACT_BUTTON, maxSlots = 3),
+        )
+        val decodedDock = TileConfigCodec.decodeQuickDock(dockRaw)
+        assertEquals(QuickDockCardStyle.COMPACT_BUTTON, decodedDock.cardStyle)
+        assertEquals(3, decodedDock.maxSlots)
+    }
+
+    @Test
     fun smartDeckEngineEvaluatesPriorityAndOvernightWindows() {
         val profiles = listOf(
             SmartDeckProfileEntity(

@@ -61,6 +61,7 @@ import com.raindroid.app.core.design.ThemeTokens
 import com.raindroid.app.core.design.toComposeFontFamily
 import com.raindroid.app.data.db.ChecklistItem
 import com.raindroid.app.data.db.DeckFolderItemEntity
+import com.raindroid.app.data.db.DeckItemType
 import com.raindroid.app.data.db.PinnedNoteEntity
 import com.raindroid.app.data.db.SmartFolderEntity
 import com.raindroid.app.data.prefs.AppPreferencesSnapshot
@@ -75,6 +76,8 @@ import com.raindroid.app.widget.GridGeometryCalculator
 import com.raindroid.app.widget.GridLayoutReducer
 import com.raindroid.app.widget.GridRectDp
 import com.raindroid.app.widget.GridTileSpec
+import com.raindroid.app.widget.QuickDockCardStyle
+import com.raindroid.app.widget.StackPagerStyle
 import com.raindroid.app.widget.TileConfigCodec
 import com.raindroid.app.widget.WidgetModuleType
 import kotlinx.serialization.json.Json
@@ -436,6 +439,20 @@ private fun DirectManipulationTileBox(
             modifier = cardMod,
         )
 
+        if (tile.stackedModules.size > 1) {
+            StackedPagerPreviewOverlay(
+                tile = tile,
+                accent = accent,
+                modifier = Modifier.align(
+                    if (tile.stackPagerStyle == StackPagerStyle.BOTTOM_INLINE) {
+                        Alignment.BottomCenter
+                    } else {
+                        Alignment.BottomEnd
+                    },
+                ),
+            )
+        }
+
         // Home-screen-style draggable edge & corner resize handles straddling outer border (zero text clipping)
         if (isSelected) {
             ResizeDragHandle(
@@ -609,11 +626,15 @@ private fun LiveTilePreviewContent(
         HorizontalAlignChoice.CENTER -> Alignment.CenterHorizontally
         HorizontalAlignChoice.END -> Alignment.End
     }
+    val verticalArrangement = when (tile.moduleType) {
+        WidgetModuleType.CALENDAR, WidgetModuleType.NOTES -> Arrangement.Top
+        else -> Arrangement.Center
+    }
 
     Column(
         modifier = modifier,
         horizontalAlignment = alignment,
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = verticalArrangement,
     ) {
         if (appearance.showHeader) {
             Row(
@@ -666,6 +687,7 @@ private fun LiveTilePreviewContent(
                 MiniAnalogDial(accent = accent, onSurface = onSurface)
             }
             WidgetModuleType.WEATHER -> {
+                val weatherCfg = TileConfigCodec.decodeWeather(tile.customConfigJson)
                 val w = liveData.weather
                 val weatherIcon = if (w != null) {
                     RainDroidIcons.forWmoWeatherCode(w.weatherCode, w.isDay)
@@ -700,7 +722,7 @@ private fun LiveTilePreviewContent(
                         )
                     }
                 }
-                if (tile.rowSpan >= 1 && w != null && w.daily.isNotEmpty()) {
+                if (weatherCfg.showForecast && tile.rowSpan >= 1 && w != null && w.daily.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -970,98 +992,128 @@ private fun LiveTilePreviewContent(
                 )
             }
             WidgetModuleType.SMART_FOLDER -> {
+                val dockCfg = TileConfigCodec.decodeQuickDock(tile.customConfigJson)
                 val folder = tile.folderId?.let { id -> liveData.folders.firstOrNull { it.folderId == id } }
                     ?: liveData.folders.firstOrNull()
                 val folderTint = Color(ColorMath.parseHex(folder?.tintHex ?: "#38BDF8"))
-                val itemCount = if (folder != null) {
-                    liveData.folderItems.count { it.folderId == folder.folderId }
-                } else {
-                    0
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (appearance.showIcons) {
-                        Icon(
-                            painter = painterResource(RainDroidIcons.byKey(folder?.iconName)),
-                            contentDescription = null,
-                            tint = folderTint,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = folder?.name ?: "Smart Folder",
-                            color = onSurface,
-                            fontFamily = family,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = (12f * scale).sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "$itemCount items",
-                            color = muted,
-                            fontFamily = family,
-                            fontSize = (10f * scale).sp,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-            WidgetModuleType.QUICK_DOCK -> {
-                val dockCfg = TileConfigCodec.decodeQuickDock(tile.customConfigJson)
-                val folder = (dockCfg.folderId ?: tile.folderId)?.let { id -> liveData.folders.firstOrNull { it.folderId == id } }
-                    ?: liveData.folders.firstOrNull()
-                val dockItems = if (folder != null) {
-                    liveData.folderItems.filter { it.folderId == folder.folderId }.take(4)
+                val folderItems = if (folder != null) {
+                    liveData.folderItems.filter { it.folderId == folder.folderId }
                 } else {
                     emptyList()
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (dockItems.isNotEmpty()) {
-                        dockItems.forEach { item ->
+                val launchableItems = folderItems.filter {
+                    it.itemType == DeckItemType.APP.name || it.itemType == DeckItemType.SHORTCUT.name
+                }
+                if (dockCfg.cardStyle == QuickDockCardStyle.COMPACT_BUTTON || launchableItems.isEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (appearance.showIcons) {
                             Box(
                                 modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(onSurface.copy(alpha = 0.10f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = item.label.take(1).uppercase(locale),
-                                    color = accent,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp,
-                                )
-                            }
-                        }
-                    } else {
-                        repeat(4) {
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(accent.copy(alpha = 0.22f)),
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(folderTint.copy(alpha = 0.18f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    painter = painterResource(RainDroidIcons.Shortcut),
+                                    painter = painterResource(RainDroidIcons.byKey(folder?.iconName)),
                                     contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(12.dp),
+                                    tint = folderTint,
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                         }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = folder?.name ?: "Quick Dock",
+                                color = onSurface,
+                                fontFamily = family,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = (12f * scale).sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val subtitle = when {
+                                dockCfg.cardStyle == QuickDockCardStyle.COMPACT_BUTTON && folderItems.isNotEmpty() -> "Open Dock"
+                                folderItems.isNotEmpty() -> "${folderItems.size} items · Open Dock"
+                                else -> "Tap to open dock"
+                            }
+                            Text(
+                                text = subtitle,
+                                color = muted,
+                                fontFamily = family,
+                                fontSize = (10f * scale).sp,
+                                maxLines = 1,
+                            )
+                        }
+                        Icon(
+                            painter = painterResource(RainDroidIcons.ChevronRight),
+                            contentDescription = null,
+                            tint = muted,
+                            modifier = Modifier.size(14.dp),
+                        )
                     }
-                    Text(
-                        text = folder?.name ?: "Dock",
-                        color = muted,
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                } else {
+                    val visibleApps = launchableItems.take(dockCfg.maxSlots.coerceIn(1, 5))
+                    val hiddenCount = (folderItems.size - visibleApps.size).coerceAtLeast(0)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        visibleApps.forEach { item ->
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(onSurface.copy(alpha = 0.08f))
+                                    .padding(vertical = 4.dp, horizontal = 2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = item.label.take(1).uppercase(locale),
+                                    color = folderTint,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = item.label,
+                                    color = onSurface,
+                                    fontFamily = family,
+                                    fontSize = 8.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(folderTint.copy(alpha = 0.18f))
+                                .padding(vertical = 4.dp, horizontal = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Icon(
+                                painter = painterResource(RainDroidIcons.byKey(folder?.iconName)),
+                                contentDescription = null,
+                                tint = folderTint,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = if (hiddenCount > 0) "+$hiddenCount Dock" else "Dock",
+                                color = folderTint,
+                                fontFamily = family,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 8.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
             WidgetModuleType.CUSTOM_BANNER -> {
@@ -1109,13 +1161,95 @@ private fun LiveTilePreviewContent(
                 )
             }
         }
-        if (tile.stackedModules.size > 1) {
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = "Stack ${tile.activeStackIndex + 1}/${tile.stackedModules.size}",
-                color = accent,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Bold,
+    }
+}
+
+@Composable
+private fun StackedPagerPreviewOverlay(
+    tile: GridTileSpec,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val stack = tile.effectiveStack()
+    val activeIdx = ((tile.activeStackIndex % stack.size) + stack.size) % stack.size
+
+    when (tile.stackPagerStyle) {
+        StackPagerStyle.CORNER_STACKED -> {
+            Column(
+                modifier = modifier
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF0A0E14).copy(alpha = 0.78f))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(RainDroidIcons.ChevronLeft),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(9.dp),
+                    )
+                    Icon(
+                        painter = painterResource(RainDroidIcons.ChevronRight),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(9.dp),
+                    )
+                }
+                StackedPagerPreviewDots(stackSize = stack.size, activeIdx = activeIdx, accent = accent)
+            }
+        }
+        StackPagerStyle.BOTTOM_INLINE -> {
+            Row(
+                modifier = modifier
+                    .padding(bottom = 4.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF0A0E14).copy(alpha = 0.78f))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(RainDroidIcons.ChevronLeft),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(9.dp),
+                )
+                StackedPagerPreviewDots(stackSize = stack.size, activeIdx = activeIdx, accent = accent)
+                Icon(
+                    painter = painterResource(RainDroidIcons.ChevronRight),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(9.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StackedPagerPreviewDots(
+    stackSize: Int,
+    activeIdx: Int,
+    accent: Color,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (idx in 0 until stackSize) {
+            Box(
+                modifier = Modifier
+                    .size(if (idx == activeIdx) 4.dp else 3.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (idx == activeIdx) accent else Color.White.copy(alpha = 0.45f),
+                    ),
             )
         }
     }
@@ -1324,7 +1458,7 @@ fun moduleIconRes(type: WidgetModuleType): Int = when (type) {
     WidgetModuleType.MEDIA -> RainDroidIcons.Play
     WidgetModuleType.NOTIFICATIONS -> RainDroidIcons.Notifications
     WidgetModuleType.NOTES -> RainDroidIcons.Note
-    WidgetModuleType.SMART_FOLDER, WidgetModuleType.QUICK_DOCK -> RainDroidIcons.Folder
+    WidgetModuleType.SMART_FOLDER -> RainDroidIcons.Folder
     WidgetModuleType.TELEMETRY -> RainDroidIcons.Ram
     WidgetModuleType.BATTERY_DETAIL -> RainDroidIcons.Battery
     WidgetModuleType.FOCUS_TIMER -> RainDroidIcons.SleepTimer

@@ -10,7 +10,7 @@ import java.util.UUID
 enum class WidgetArchetype(val defaultDisplayName: String) {
     FULL_DECK("Main HUD"),
     MODULAR_GRID("Modular Grid"),
-    SMART_FOLDER_TILE("Smart Folder"),
+    SMART_FOLDER_TILE("Quick Dock"),
     COMMAND_PILL("Command Pill"),
 }
 
@@ -47,8 +47,7 @@ enum class WidgetModuleType(
     MEDIA("Media Player", "Live playback controls, album art & floating Media Hub", ModuleCategory.MEDIA_ALERTS, 4, 1),
     NOTIFICATIONS("Notifications", "Privacy-aware recent notification stream", ModuleCategory.MEDIA_ALERTS, 2, 1),
 
-    SMART_FOLDER("Smart Folder", "Compact tile launching translucent app & widget decks", ModuleCategory.APPS_NAV, 2, 1),
-    QUICK_DOCK("Quick Dock", "One-tap row of favorite apps & custom web links", ModuleCategory.APPS_NAV, 4, 1),
+    SMART_FOLDER("Quick Dock", "Direct-launch apps & shortcuts with a floating widget dock", ModuleCategory.APPS_NAV, 4, 1),
     COMMAND_PILL("Command Bar", "Instant Spotlight launcher for apps, math & notes", ModuleCategory.ASSISTANT_AUTOMATION, 4, 1),
     WEBHOOK("Webhook / Server", "Trigger Home Assistant, Unraid, or REST webhooks with live health status", ModuleCategory.ASSISTANT_AUTOMATION, 2, 1),
 
@@ -70,9 +69,26 @@ data class CustomBannerTileConfig(
 )
 
 @Serializable
+enum class QuickDockCardStyle(val displayName: String) {
+    LAUNCHER_STRIP("Launcher Strip"),
+    COMPACT_BUTTON("Open Dock Button"),
+}
+
+@Serializable
+enum class StackPagerStyle(val displayName: String) {
+    CORNER_STACKED("Corner Arrows"),
+    BOTTOM_INLINE("Bottom Single-Line"),
+}
+
+@Serializable
 data class QuickDockTileConfig(
-    val folderId: String? = null,
-    val maxSlots: Int = 5,
+    val cardStyle: QuickDockCardStyle = QuickDockCardStyle.LAUNCHER_STRIP,
+    val maxSlots: Int = 4,
+)
+
+@Serializable
+data class WeatherTileConfig(
+    val showForecast: Boolean = true,
 )
 
 @Serializable
@@ -114,6 +130,12 @@ object TileConfigCodec {
 
     fun encodeQuickDock(cfg: QuickDockTileConfig): String = json.encodeToString(cfg)
 
+    fun decodeWeather(raw: String?): WeatherTileConfig =
+        raw?.let { runCatching { json.decodeFromString<WeatherTileConfig>(it) }.getOrNull() }
+            ?: WeatherTileConfig()
+
+    fun encodeWeather(cfg: WeatherTileConfig): String = json.encodeToString(cfg)
+
     fun decodeMedia(raw: String?): MediaTileConfig =
         raw?.let { runCatching { json.decodeFromString<MediaTileConfig>(it) }.getOrNull() }
             ?: MediaTileConfig()
@@ -141,6 +163,7 @@ data class GridTileSpec(
     val customConfigJson: String? = null,
     val stackedModules: List<WidgetModuleType> = emptyList(),
     val activeStackIndex: Int = 0,
+    val stackPagerStyle: StackPagerStyle = StackPagerStyle.CORNER_STACKED,
 ) {
     fun effectiveStack(): List<WidgetModuleType> =
         if (stackedModules.size > 1) stackedModules.take(3) else listOf(moduleType)
@@ -386,21 +409,45 @@ object GridLayoutReducer {
         )
     }
 
+    fun migrateLegacyCanvasJson(rawJson: String): String =
+        if (rawJson.contains("\"QUICK_DOCK\"")) {
+            rawJson.replace("\"QUICK_DOCK\"", "\"SMART_FOLDER\"")
+        } else {
+            rawJson
+        }
+
     /**
      * Cycles the active stacked page index on a multi-page widget slot with clean wrap-around.
      */
     fun cycleStackedTile(
         spec: GridCanvasSpec,
         tileId: String,
+        delta: Int = 1,
     ): GridCanvasSpec {
         return spec.copy(
             tiles = spec.tiles.map { tile ->
                 if (tile.id == tileId && tile.stackedModules.size > 1) {
-                    val nextIdx = (tile.activeStackIndex + 1) % tile.stackedModules.size
+                    val size = tile.stackedModules.size
+                    val nextIdx = ((tile.activeStackIndex + delta) % size + size) % size
                     tile.copy(activeStackIndex = nextIdx)
                 } else {
                     tile
                 }
+            },
+        )
+    }
+
+    /**
+     * Updates the stacked pager control layout on a grid slot.
+     */
+    fun updateTileStackPagerStyle(
+        spec: GridCanvasSpec,
+        tileId: String,
+        pagerStyle: StackPagerStyle,
+    ): GridCanvasSpec {
+        return spec.copy(
+            tiles = spec.tiles.map { tile ->
+                if (tile.id == tileId) tile.copy(stackPagerStyle = pagerStyle) else tile
             },
         )
     }

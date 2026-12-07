@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -150,10 +149,7 @@ private fun DeckPopupOverlay(
     }
 
     val effectiveFolderId = folder?.folderId ?: folderId
-    val appItems = items.filter { it.itemType == DeckItemType.APP.name || it.itemType == DeckItemType.SHORTCUT.name }
-    val widgetItems = items.filter { it.itemType == DeckItemType.INTERNAL_WIDGET.name }
-    val externalHookItems = items.filter { it.itemType == DeckItemType.EXTERNAL_APPWIDGET_HOOK.name }
-    var selectedWidgetId by remember(widgetItems) { mutableStateOf(widgetItems.firstOrNull()?.itemId) }
+    val sections = remember(items) { DeckPopupSectionReducer.buildOrderedSections(items) }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -229,7 +225,7 @@ private fun DeckPopupOverlay(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = folder?.name ?: "Smart Folder",
+                        text = folder?.name ?: "Quick Dock",
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,
@@ -249,7 +245,7 @@ private fun DeckPopupOverlay(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                if (items.isEmpty()) {
+                if (sections.isEmpty()) {
                     RainEmptyState(
                         iconRes = RainDroidIcons.Folder,
                         title = "Folder is empty",
@@ -258,93 +254,83 @@ private fun DeckPopupOverlay(
                         onPrimaryAction = { onEditFolder(effectiveFolderId) },
                     )
                 } else {
-                    if (appItems.isNotEmpty()) {
-                        val cols = (folder?.popupMaxColumns ?: 4).coerceIn(2, 5)
-                        val rows = FolderGridLayoutReducer.buildGrid(appItems, cols).chunked(cols)
-                        rows.forEachIndexed { idx, row ->
-                            if (idx > 0) Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                row.forEach { entry ->
-                                    if (entry == null) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    } else {
-                                        PopupLaunchTile(
-                                            entry = entry,
-                                            tint = folderTint,
-                                            modifier = Modifier.weight(1f),
-                                            onClick = {
-                                                when (entry.itemType) {
-                                                    DeckItemType.APP.name -> {
-                                                        container.appLauncherRepository.decodeAppPayload(entry.payloadJson)?.let {
-                                                            container.appLauncherRepository.launchApp(it.packageName, it.activityName)
+                    sections.forEachIndexed { sectionIdx, section ->
+                        if (sectionIdx > 0) Spacer(modifier = Modifier.height(12.dp))
+                        when (section) {
+                            is DeckPopupSection.AppGrid -> {
+                                val cols = (folder?.popupMaxColumns ?: 4).coerceIn(2, 5)
+                                val rows = FolderGridLayoutReducer.buildGrid(section.items, cols).chunked(cols)
+                                rows.forEachIndexed { idx, row ->
+                                    if (idx > 0) Spacer(modifier = Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        row.forEach { entry ->
+                                            if (entry == null) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            } else {
+                                                PopupLaunchTile(
+                                                    entry = entry,
+                                                    tint = folderTint,
+                                                    modifier = Modifier.weight(1f),
+                                                    onClick = {
+                                                        when (entry.itemType) {
+                                                            DeckItemType.APP.name -> {
+                                                                container.appLauncherRepository.decodeAppPayload(entry.payloadJson)?.let {
+                                                                    container.appLauncherRepository.launchApp(it.packageName, it.activityName)
+                                                                }
+                                                            }
+                                                            DeckItemType.SHORTCUT.name -> {
+                                                                container.appLauncherRepository.decodeShortcutPayload(entry.payloadJson)?.let {
+                                                                    container.appLauncherRepository.launchShortcut(it.uriOrIntent)
+                                                                }
+                                                            }
                                                         }
-                                                    }
-                                                    DeckItemType.SHORTCUT.name -> {
-                                                        container.appLauncherRepository.decodeShortcutPayload(entry.payloadJson)?.let {
-                                                            container.appLauncherRepository.launchShortcut(it.uriOrIntent)
-                                                        }
-                                                    }
-                                                }
-                                                onDismiss()
-                                            },
-                                        )
+                                                        onDismiss()
+                                                    },
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                    }
 
-                    if (widgetItems.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            widgetItems.forEach { wItem ->
-                                FilterChip(
-                                    selected = selectedWidgetId == wItem.itemId,
-                                    onClick = { selectedWidgetId = wItem.itemId },
-                                    label = {
-                                        Text(
-                                            text = wItem.label,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                            is DeckPopupSection.InternalWidget -> {
+                                val payload = container.appLauncherRepository.decodeInternalWidgetPayload(section.item.payloadJson)
+                                val moduleType = payload?.moduleType ?: WidgetModuleType.MEDIA
+                                Text(
+                                    text = section.item.label.ifBlank { moduleType.label },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                HiddenWidgetHostPanel(
+                                    moduleType = moduleType,
+                                    container = container,
+                                )
+                            }
+
+                            is DeckPopupSection.ExternalWidget -> {
+                                val extPayload = container.appLauncherRepository.decodeExternalWidgetPayload(section.item.payloadJson)
+                                val hostWidgetId = extPayload?.hostWidgetId ?: -1
+                                ExternalAppWidgetHostPanel(
+                                    itemId = section.item.itemId,
+                                    label = section.item.label,
+                                    hostWidgetId = hostWidgetId,
+                                    container = container,
+                                    onRebind = { onEditFolder(effectiveFolderId) },
+                                    onRemove = {
+                                        scope.launch {
+                                            container.thirdPartyWidgetHostManager.deleteAppWidgetId(hostWidgetId)
+                                            container.appLauncherRepository.deleteItem(section.item.itemId)
+                                            container.widgetSyncCoordinator.requestRefresh("external_widget_removed")
+                                        }
                                     },
                                 )
                             }
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        val activeWidget = widgetItems.firstOrNull { it.itemId == selectedWidgetId } ?: widgetItems.first()
-                        val payload = container.appLauncherRepository.decodeInternalWidgetPayload(activeWidget.payloadJson)
-                        HiddenWidgetHostPanel(
-                            moduleType = payload?.moduleType ?: WidgetModuleType.MEDIA,
-                            container = container,
-                        )
-                    }
-
-                    if (externalHookItems.isNotEmpty()) {
-                        externalHookItems.forEach { extItem ->
-                            val extPayload = container.appLauncherRepository.decodeExternalWidgetPayload(extItem.payloadJson)
-                            val hostWidgetId = extPayload?.hostWidgetId ?: -1
-                            Spacer(modifier = Modifier.height(10.dp))
-                            ExternalAppWidgetHostPanel(
-                                itemId = extItem.itemId,
-                                label = extItem.label,
-                                hostWidgetId = hostWidgetId,
-                                container = container,
-                                onRebind = { onEditFolder(effectiveFolderId) },
-                                onRemove = {
-                                    scope.launch {
-                                        container.thirdPartyWidgetHostManager.deleteAppWidgetId(hostWidgetId)
-                                        container.appLauncherRepository.deleteItem(extItem.itemId)
-                                        container.widgetSyncCoordinator.requestRefresh("external_widget_removed")
-                                    }
-                                },
-                            )
                         }
                     }
                 }

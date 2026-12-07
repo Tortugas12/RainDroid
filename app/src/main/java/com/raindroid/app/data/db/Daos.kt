@@ -17,6 +17,9 @@ interface WidgetConfigDao {
     @Query("SELECT * FROM widget_configs WHERE appWidgetId = :appWidgetId LIMIT 1")
     suspend fun getById(appWidgetId: Int): WidgetConfigEntity?
 
+    @Query("SELECT * FROM widget_configs WHERE appWidgetId = :appWidgetId LIMIT 1")
+    fun observeById(appWidgetId: Int): Flow<WidgetConfigEntity?>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: WidgetConfigEntity)
 

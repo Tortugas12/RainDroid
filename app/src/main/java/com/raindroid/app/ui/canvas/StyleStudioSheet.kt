@@ -42,7 +42,6 @@ import com.raindroid.app.widget.GridTileSpec
 import com.raindroid.app.widget.MediaTileConfig
 import com.raindroid.app.widget.QuickDockCardStyle
 import com.raindroid.app.widget.QuickDockTileConfig
-import com.raindroid.app.widget.StackPagerStyle
 import com.raindroid.app.widget.TileConfigCodec
 import com.raindroid.app.widget.WeatherTileConfig
 import com.raindroid.app.widget.WidgetModuleType
@@ -70,7 +69,6 @@ fun TileStyleInspectorPanel(
     onUpdateTileData: (tileId: String, customJson: String?, folderId: String?, updateFolder: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onUpdateTileStack: (tileId: String, stackedModules: List<WidgetModuleType>) -> Unit = { _, _ -> },
-    onUpdateStackPagerStyle: (tileId: String, style: StackPagerStyle) -> Unit = { _, _ -> },
     initialTab: InspectorTab = InspectorTab.SURFACE,
 ) {
     var tabIdx by remember(tile.id, initialTab) { mutableIntStateOf(initialTab.ordinal) }
@@ -528,19 +526,11 @@ fun TileStyleInspectorPanel(
                     }
                 }
                 if (currentStack.size > 1) {
-                    Text(text = "Pager Control Style", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        StackPagerStyle.entries.forEach { style ->
-                            FilterChip(
-                                selected = tile.stackPagerStyle == style,
-                                onClick = { onUpdateStackPagerStyle(tile.id, style) },
-                                label = { Text(text = style.displayName) },
-                            )
-                        }
-                    }
+                    Text(
+                        text = "Stacked cards switch together using the bottom widget pager dock.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

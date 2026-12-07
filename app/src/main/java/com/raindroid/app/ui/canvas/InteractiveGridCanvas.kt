@@ -1,5 +1,12 @@
 package com.raindroid.app.ui.canvas
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -30,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,7 +85,6 @@ import com.raindroid.app.widget.GridLayoutReducer
 import com.raindroid.app.widget.GridRectDp
 import com.raindroid.app.widget.GridTileSpec
 import com.raindroid.app.widget.QuickDockCardStyle
-import com.raindroid.app.widget.StackPagerStyle
 import com.raindroid.app.widget.TileConfigCodec
 import com.raindroid.app.widget.WidgetModuleType
 import kotlinx.serialization.json.Json
@@ -155,6 +162,11 @@ fun InteractiveGridCanvas(
     val tokens = config.themeTokens
     val density = LocalDensity.current
     var ghost by remember { mutableStateOf<DragGhostState?>(null) }
+    val maxStackDepth = GridLayoutReducer.maxStackDepth(config.canvasSpec)
+    var previewPageIndex by remember(config.canvasSpec.activePageIndex, maxStackDepth) {
+        mutableIntStateOf(config.canvasSpec.activePageIndex.coerceIn(0, (maxStackDepth - 1).coerceAtLeast(0)))
+    }
+    var previewPageDirection by remember { mutableIntStateOf(1) }
 
     val containerBg = when (config.containerSurfaceStyle) {
         SurfaceStyle.FRAMELESS -> Color.Transparent
@@ -222,103 +234,124 @@ fun InteractiveGridCanvas(
             val cellStepYPx = with(density) { (grid.cellHeightDp + grid.gapDp).dp.toPx() }.coerceAtLeast(1f)
             val accentColor = Color(ColorMath.parseHex(tokens.accentHex, 0xFF38BDF8.toInt()))
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(grid.totalHeightDp.dp),
-            ) {
-                // 1. Subtle interactive empty '+' grid cells
-                grid.emptyCells.forEach { empty ->
-                    Box(
-                        modifier = Modifier
-                            .offset(x = empty.xDp.dp, y = empty.yDp.dp)
-                            .size(width = empty.widthDp.dp, height = empty.heightDp.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(
-                                BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                                RoundedCornerShape(14.dp),
-                            )
-                            .background(Color.White.copy(alpha = 0.03f))
-                            .clickable { onTapEmptyCell(empty.col, empty.row) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(RainDroidIcons.Add),
-                            contentDescription = "Add card at cell",
-                            tint = Color.White.copy(alpha = 0.32f),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-
-                // 2. Positioned tiles (exact 2D bounds, drag-to-move, home-screen resize handles)
-                grid.tiles.forEach { positioned ->
-                    val tile = positioned.tile
-                    val rect = positioned.rect
-                    val isSelected = tile.id == selectedTileId
-                    val appearance = ColorMath.resolveCardAppearance(
-                        tokens = tokens,
-                        containerStyle = config.containerSurfaceStyle,
-                        override = tile.styleOverride,
-                    )
-
-                    DirectManipulationTileBox(
-                        tile = tile,
-                        rect = rect,
-                        appearance = appearance,
-                        liveData = liveData,
-                        isSelected = isSelected,
-                        columns = grid.columns,
-                        totalRows = grid.totalRows,
-                        cellStepXPx = cellStepXPx,
-                        cellStepYPx = cellStepYPx,
-                        onSelect = { onSelectTile(tile.id) },
-                        onGhostChanged = { ghost = it },
-                        onCommitMove = { c, r ->
-                            ghost = null
-                            onMoveTileAbsolute(tile.id, c, r)
-                        },
-                        onCommitResize = { newCol, newColSpan, newRowSpan ->
-                            ghost = null
-                            onResizeTileAbsolute(tile.id, newCol, newColSpan, newRowSpan)
-                        },
-                    )
-                }
-
-                // 3. Live translucent magnetic snap-ghost overlay + colSpan×rowSpan badge
-                ghost?.let { g ->
-                    val ghostRect = GridGeometryCalculator.cellRect(
-                        col = g.col,
-                        row = g.row,
-                        colSpan = g.colSpan,
-                        rowSpan = g.rowSpan,
-                        cellWidthDp = grid.cellWidthDp,
-                        cellHeightDp = grid.cellHeightDp,
-                        gapDp = grid.gapDp,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .offset(x = ghostRect.xDp.dp, y = ghostRect.yDp.dp)
-                            .size(width = ghostRect.widthDp.dp, height = ghostRect.heightDp.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(accentColor.copy(alpha = 0.22f))
-                            .border(BorderStroke(2.dp, accentColor), RoundedCornerShape(16.dp)),
-                        contentAlignment = Alignment.TopEnd,
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = accentColor,
-                            modifier = Modifier.padding(6.dp),
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(grid.totalHeightDp.dp),
+                ) {
+                    // 1. Subtle interactive empty '+' grid cells
+                    grid.emptyCells.forEach { empty ->
+                        Box(
+                            modifier = Modifier
+                                .offset(x = empty.xDp.dp, y = empty.yDp.dp)
+                                .size(width = empty.widthDp.dp, height = empty.heightDp.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(
+                                    BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                    RoundedCornerShape(14.dp),
+                                )
+                                .background(Color.White.copy(alpha = 0.03f))
+                                .clickable { onTapEmptyCell(empty.col, empty.row) },
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = "${g.colSpan}×${g.rowSpan}",
-                                color = Color(0xFF081018),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            Icon(
+                                painter = painterResource(RainDroidIcons.Add),
+                                contentDescription = "Add card at cell",
+                                tint = Color.White.copy(alpha = 0.32f),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
+
+                    // 2. Positioned tiles (exact 2D bounds, drag-to-move, home-screen resize handles)
+                    grid.tiles.forEach { positioned ->
+                        val tile = positioned.tile
+                        val rect = positioned.rect
+                        val isSelected = tile.id == selectedTileId
+                        val appearance = ColorMath.resolveCardAppearance(
+                            tokens = tokens,
+                            containerStyle = config.containerSurfaceStyle,
+                            override = tile.styleOverride,
+                        )
+
+                        DirectManipulationTileBox(
+                            tile = tile,
+                            rect = rect,
+                            appearance = appearance,
+                            liveData = liveData,
+                            isSelected = isSelected,
+                            activePageIndex = previewPageIndex,
+                            pageDirection = previewPageDirection,
+                            columns = grid.columns,
+                            totalRows = grid.totalRows,
+                            cellStepXPx = cellStepXPx,
+                            cellStepYPx = cellStepYPx,
+                            onSelect = { onSelectTile(tile.id) },
+                            onGhostChanged = { ghost = it },
+                            onCommitMove = { c, r ->
+                                ghost = null
+                                onMoveTileAbsolute(tile.id, c, r)
+                            },
+                            onCommitResize = { newCol, newColSpan, newRowSpan ->
+                                ghost = null
+                                onResizeTileAbsolute(tile.id, newCol, newColSpan, newRowSpan)
+                            },
+                        )
+                    }
+
+                    // 3. Live translucent magnetic snap-ghost overlay + colSpan×rowSpan badge
+                    ghost?.let { g ->
+                        val ghostRect = GridGeometryCalculator.cellRect(
+                            col = g.col,
+                            row = g.row,
+                            colSpan = g.colSpan,
+                            rowSpan = g.rowSpan,
+                            cellWidthDp = grid.cellWidthDp,
+                            cellHeightDp = grid.cellHeightDp,
+                            gapDp = grid.gapDp,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .offset(x = ghostRect.xDp.dp, y = ghostRect.yDp.dp)
+                                .size(width = ghostRect.widthDp.dp, height = ghostRect.heightDp.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(accentColor.copy(alpha = 0.22f))
+                                .border(BorderStroke(2.dp, accentColor), RoundedCornerShape(16.dp)),
+                            contentAlignment = Alignment.TopEnd,
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = accentColor,
+                                modifier = Modifier.padding(6.dp),
+                            ) {
+                                Text(
+                                    text = "${g.colSpan}×${g.rowSpan}",
+                                    color = Color(0xFF081018),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (maxStackDepth > 1) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    GlobalWidgetPagerPreviewBar(
+                        activePage = previewPageIndex,
+                        pageCount = maxStackDepth,
+                        tokens = tokens,
+                        onPrevPage = {
+                            previewPageDirection = -1
+                            previewPageIndex = ((previewPageIndex - 1) % maxStackDepth + maxStackDepth) % maxStackDepth
+                        },
+                        onNextPage = {
+                            previewPageDirection = 1
+                            previewPageIndex = (previewPageIndex + 1) % maxStackDepth
+                        },
+                    )
                 }
             }
         }
@@ -357,6 +390,8 @@ private fun DirectManipulationTileBox(
     appearance: ResolvedCardAppearance,
     liveData: CanvasLivePreviewData,
     isSelected: Boolean,
+    activePageIndex: Int,
+    pageDirection: Int,
     columns: Int,
     totalRows: Int,
     cellStepXPx: Float,
@@ -394,8 +429,8 @@ private fun DirectManipulationTileBox(
             .let { m ->
                 when {
                     isSelected -> m.border(BorderStroke(2.dp, accent), shape)
-                    !isFrameless && appearance.borderWidthDp > 0f -> m.border(
-                        BorderStroke(appearance.borderWidthDp.dp, Color(appearance.borderArgb)),
+                    !isFrameless -> m.border(
+                        BorderStroke(1.dp, Color(ColorMath.withAlpha(appearance.borderArgb, 0.45f))),
                         shape,
                     )
                     else -> m
@@ -432,24 +467,34 @@ private fun DirectManipulationTileBox(
             .clickable(onClick = onSelect)
             .padding(appearance.density.paddingDp.dp)
 
-        LiveTilePreviewContent(
-            tile = tile,
-            appearance = appearance,
-            liveData = liveData,
-            modifier = cardMod,
-        )
-
+        val resolvedModule = tile.effectiveModuleTypeForPage(activePageIndex)
         if (tile.stackedModules.size > 1) {
-            StackedPagerPreviewOverlay(
+            AnimatedContent(
+                targetState = resolvedModule,
+                transitionSpec = {
+                    val dir = if (pageDirection < 0) -1 else 1
+                    (slideInHorizontally(animationSpec = tween(220)) { w -> dir * w } + fadeIn(tween(220))) togetherWith
+                        (slideOutHorizontally(animationSpec = tween(220)) { w -> -dir * w } + fadeOut(tween(180)))
+                },
+                label = "StackedTilePreview",
+            ) { pageModule ->
+                LiveTilePreviewContent(
+                    tile = tile,
+                    activeModule = pageModule,
+                    slotHeightDp = rect.heightDp,
+                    appearance = appearance,
+                    liveData = liveData,
+                    modifier = cardMod,
+                )
+            }
+        } else {
+            LiveTilePreviewContent(
                 tile = tile,
-                accent = accent,
-                modifier = Modifier.align(
-                    if (tile.stackPagerStyle == StackPagerStyle.BOTTOM_INLINE) {
-                        Alignment.BottomCenter
-                    } else {
-                        Alignment.BottomEnd
-                    },
-                ),
+                activeModule = resolvedModule,
+                slotHeightDp = rect.heightDp,
+                appearance = appearance,
+                liveData = liveData,
+                modifier = cardMod,
             )
         }
 
@@ -610,6 +655,8 @@ private fun ResizeDragHandle(
 @Composable
 private fun LiveTilePreviewContent(
     tile: GridTileSpec,
+    activeModule: WidgetModuleType,
+    slotHeightDp: Float,
     appearance: ResolvedCardAppearance,
     liveData: CanvasLivePreviewData,
     modifier: Modifier = Modifier,
@@ -626,7 +673,7 @@ private fun LiveTilePreviewContent(
         HorizontalAlignChoice.CENTER -> Alignment.CenterHorizontally
         HorizontalAlignChoice.END -> Alignment.End
     }
-    val verticalArrangement = when (tile.moduleType) {
+    val verticalArrangement = when (activeModule) {
         WidgetModuleType.CALENDAR, WidgetModuleType.NOTES -> Arrangement.Top
         else -> Arrangement.Center
     }
@@ -643,7 +690,7 @@ private fun LiveTilePreviewContent(
             ) {
                 if (appearance.showIcons) {
                     Icon(
-                        painter = painterResource(moduleIconRes(tile.moduleType)),
+                        painter = painterResource(moduleIconRes(activeModule)),
                         contentDescription = null,
                         tint = accent,
                         modifier = Modifier.size(12.dp),
@@ -651,7 +698,7 @@ private fun LiveTilePreviewContent(
                     Spacer(modifier = Modifier.width(4.dp))
                 }
                 Text(
-                    text = (appearance.customTitle?.takeIf { it.isNotBlank() } ?: tile.moduleType.label).uppercase(locale),
+                    text = (appearance.customTitle?.takeIf { it.isNotBlank() } ?: activeModule.label).uppercase(locale),
                     color = muted,
                     fontFamily = family,
                     fontSize = (9f * scale).sp,
@@ -663,7 +710,7 @@ private fun LiveTilePreviewContent(
             Spacer(modifier = Modifier.height(3.dp))
         }
 
-        when (tile.moduleType) {
+        when (activeModule) {
             WidgetModuleType.CLOCK -> {
                 val now = LocalDateTime.now()
                 val fmt = if (liveData.preferences.use24HourClock) "HH:mm" else "h:mm a"
@@ -854,6 +901,25 @@ private fun LiveTilePreviewContent(
                             )
                         }
                     }
+                    val btnInk = if (androidx.core.graphics.ColorUtils.calculateLuminance(appearance.accentArgb) > 0.45) {
+                        Color(0xFF0F172A)
+                    } else {
+                        Color(0xFFF8FAFC)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(accent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(if (track.isPlaying) RainDroidIcons.Pause else RainDroidIcons.Play),
+                            contentDescription = null,
+                            tint = btnInk,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
                 }
             }
             WidgetModuleType.CALENDAR -> {
@@ -1004,7 +1070,10 @@ private fun LiveTilePreviewContent(
                 val launchableItems = folderItems.filter {
                     it.itemType == DeckItemType.APP.name || it.itemType == DeckItemType.SHORTCUT.name
                 }
-                if (dockCfg.cardStyle == QuickDockCardStyle.COMPACT_BUTTON || launchableItems.isEmpty()) {
+                val showLauncherStrip = dockCfg.cardStyle == QuickDockCardStyle.LAUNCHER_STRIP &&
+                    launchableItems.isNotEmpty() &&
+                    slotHeightDp >= 128f
+                if (!showLauncherStrip) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1026,29 +1095,16 @@ private fun LiveTilePreviewContent(
                                 )
                             }
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = folder?.name ?: "Quick Dock",
-                                color = onSurface,
-                                fontFamily = family,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = (12f * scale).sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val subtitle = when {
-                                dockCfg.cardStyle == QuickDockCardStyle.COMPACT_BUTTON && folderItems.isNotEmpty() -> "Open Dock"
-                                folderItems.isNotEmpty() -> "${folderItems.size} items · Open Dock"
-                                else -> "Tap to open dock"
-                            }
-                            Text(
-                                text = subtitle,
-                                color = muted,
-                                fontFamily = family,
-                                fontSize = (10f * scale).sp,
-                                maxLines = 1,
-                            )
-                        }
+                        Text(
+                            text = "Open Dock",
+                            color = onSurface,
+                            fontFamily = family,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (12f * scale).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                         Icon(
                             painter = painterResource(RainDroidIcons.ChevronRight),
                             contentDescription = null,
@@ -1058,59 +1114,72 @@ private fun LiveTilePreviewContent(
                     }
                 } else {
                     val visibleApps = launchableItems.take(dockCfg.maxSlots.coerceIn(1, 5))
-                    val hiddenCount = (folderItems.size - visibleApps.size).coerceAtLeast(0)
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        visibleApps.forEach { item ->
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(onSurface.copy(alpha = 0.08f))
-                                    .padding(vertical = 4.dp, horizontal = 2.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text(
-                                    text = item.label.take(1).uppercase(locale),
-                                    color = folderTint,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = item.label,
-                                    color = onSurface,
-                                    fontFamily = family,
-                                    fontSize = 8.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            visibleApps.forEach { item ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(32.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(onSurface.copy(alpha = 0.08f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = item.label.take(1).uppercase(locale),
+                                        color = folderTint,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
-                        Column(
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(folderTint.copy(alpha = 0.18f))
-                                .padding(vertical = 4.dp, horizontal = 2.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, Color(ColorMath.withAlpha(appearance.borderArgb, 0.35f)), RoundedCornerShape(10.dp))
+                                .background(Color(ColorMath.withAlpha(appearance.backgroundArgb, 0.92f)))
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(
-                                painter = painterResource(RainDroidIcons.byKey(folder?.iconName)),
-                                contentDescription = null,
-                                tint = folderTint,
-                                modifier = Modifier.size(12.dp),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(folderTint.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(RainDroidIcons.byKey(folder?.iconName)),
+                                    contentDescription = null,
+                                    tint = folderTint,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
                             Text(
-                                text = if (hiddenCount > 0) "+$hiddenCount Dock" else "Dock",
-                                color = folderTint,
+                                text = "Open Dock",
+                                color = onSurface,
                                 fontFamily = family,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 8.sp,
+                                fontSize = (11f * scale).sp,
                                 maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                painter = painterResource(RainDroidIcons.ChevronRight),
+                                contentDescription = null,
+                                tint = muted,
+                                modifier = Modifier.size(13.dp),
                             )
                         }
                     }
@@ -1165,91 +1234,71 @@ private fun LiveTilePreviewContent(
 }
 
 @Composable
-private fun StackedPagerPreviewOverlay(
-    tile: GridTileSpec,
-    accent: Color,
-    modifier: Modifier = Modifier,
+private fun GlobalWidgetPagerPreviewBar(
+    activePage: Int,
+    pageCount: Int,
+    tokens: ThemeTokens,
+    onPrevPage: () -> Unit,
+    onNextPage: () -> Unit,
 ) {
-    val stack = tile.effectiveStack()
-    val activeIdx = ((tile.activeStackIndex % stack.size) + stack.size) % stack.size
+    val accent = Color(ColorMath.parseHex(tokens.accentHex, 0xFF38BDF8.toInt()))
+    val border = Color(ColorMath.withAlpha(ColorMath.parseHex(tokens.borderHex, 0xFF334155.toInt()), 0.45f))
+    val bg = Color(ColorMath.withAlpha(ColorMath.parseHex(tokens.backgroundHex, 0xFF0F172A.toInt()), tokens.surfaceAlpha.coerceIn(0.65f, 0.94f)))
+    val onSurface = Color(ColorMath.parseHex(tokens.onSurfaceHex, 0xFFF8FAFC.toInt()))
+    val shape = RoundedCornerShape(tokens.cornerRadiusDp.dp)
 
-    when (tile.stackPagerStyle) {
-        StackPagerStyle.CORNER_STACKED -> {
-            Column(
-                modifier = modifier
-                    .padding(4.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF0A0E14).copy(alpha = 0.78f))
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        painter = painterResource(RainDroidIcons.ChevronLeft),
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(9.dp),
-                    )
-                    Icon(
-                        painter = painterResource(RainDroidIcons.ChevronRight),
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(9.dp),
-                    )
-                }
-                StackedPagerPreviewDots(stackSize = stack.size, activeIdx = activeIdx, accent = accent)
-            }
-        }
-        StackPagerStyle.BOTTOM_INLINE -> {
-            Row(
-                modifier = modifier
-                    .padding(bottom = 4.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF0A0E14).copy(alpha = 0.78f))
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painter = painterResource(RainDroidIcons.ChevronLeft),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(9.dp),
-                )
-                StackedPagerPreviewDots(stackSize = stack.size, activeIdx = activeIdx, accent = accent)
-                Icon(
-                    painter = painterResource(RainDroidIcons.ChevronRight),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(9.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StackedPagerPreviewDots(
-    stackSize: Int,
-    activeIdx: Int,
-    accent: Color,
-) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, border, shape)
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        for (idx in 0 until stackSize) {
-            Box(
-                modifier = Modifier
-                    .size(if (idx == activeIdx) 4.dp else 3.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (idx == activeIdx) accent else Color.White.copy(alpha = 0.45f),
-                    ),
+        Box(
+            modifier = Modifier
+                .size(width = 38.dp, height = 28.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(onSurface.copy(alpha = 0.12f))
+                .clickable(onClick = onPrevPage),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(RainDroidIcons.ChevronLeft),
+                contentDescription = "Previous page",
+                tint = onSurface,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (idx in 0 until pageCount) {
+                Box(
+                    modifier = Modifier
+                        .size(if (idx == activePage) 7.dp else 5.dp)
+                        .clip(CircleShape)
+                        .background(if (idx == activePage) accent else onSurface.copy(alpha = 0.42f)),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(width = 38.dp, height = 28.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(onSurface.copy(alpha = 0.12f))
+                .clickable(onClick = onNextPage),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(RainDroidIcons.ChevronRight),
+                contentDescription = "Next page",
+                tint = onSurface,
+                modifier = Modifier.size(14.dp),
             )
         }
     }

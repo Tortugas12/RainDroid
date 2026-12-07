@@ -33,7 +33,10 @@ import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.media.MediaTrackState
+import com.raindroid.app.media.MediaTransportCommand
+import com.raindroid.app.widget.MediaTransportActionCallback
 import com.raindroid.app.widget.OpenMediaHubActionCallback
+import com.raindroid.app.widget.TileSizeClass
 import com.raindroid.app.widget.WidgetActionKeys
 
 @Composable
@@ -43,10 +46,14 @@ fun MediaGlanceTile(
     artworkBitmap: Bitmap?,
     blurredBackdropBitmap: Bitmap?,
     appWidgetId: Int,
+    sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
     modifier: GlanceModifier = GlanceModifier,
 ) {
     val openMediaHubAction = actionRunCallback<OpenMediaHubActionCallback>(
         actionParametersOf(WidgetActionKeys.APP_WIDGET_ID to appWidgetId),
+    )
+    val playPauseAction = actionRunCallback<MediaTransportActionCallback>(
+        actionParametersOf(WidgetActionKeys.MEDIA_COMMAND to MediaTransportCommand.PLAY_PAUSE.name),
     )
     val statusText = if (track.isPlaying) "Playing" else "Paused"
     val sourcePillText = "${track.source.displayName.take(12)} · $statusText"
@@ -61,73 +68,107 @@ fun MediaGlanceTile(
             },
             defaultTitle = track.source.displayName,
             iconRes = RainDroidIcons.Play,
-            modifier = containerMod.clickable(openMediaHubAction),
+            modifier = containerMod,
         ) {
             Row(
                 modifier = GlanceModifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (artworkBitmap != null && !artworkBitmap.isRecycled) {
-                    Image(
-                        provider = ImageProvider(artworkBitmap),
-                        contentDescription = track.album.ifBlank { track.title },
-                        modifier = GlanceModifier
-                            .size(42.dp)
-                            .cornerRadius(10.dp),
-                    )
-                    Spacer(modifier = GlanceModifier.width(8.dp))
-                } else if (appearance.showIcons) {
-                    Box(
-                        modifier = GlanceModifier
-                            .size(36.dp)
-                            .cornerRadius(10.dp)
-                            .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.18f))),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                Row(
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .clickable(openMediaHubAction),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val artSize = if (sizeClass.isCompactHeight) 34.dp else 42.dp
+                    if (artworkBitmap != null && !artworkBitmap.isRecycled) {
                         Image(
-                            provider = ImageProvider(RainDroidIcons.Play),
-                            contentDescription = null,
-                            colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
-                            modifier = GlanceModifier.size(18.dp),
+                            provider = ImageProvider(artworkBitmap),
+                            contentDescription = track.album.ifBlank { track.title },
+                            modifier = GlanceModifier
+                                .size(artSize)
+                                .cornerRadius(10.dp),
                         )
+                        Spacer(modifier = GlanceModifier.width(8.dp))
+                    } else if (appearance.showIcons) {
+                        Box(
+                            modifier = GlanceModifier
+                                .size(if (sizeClass.isCompactHeight) 32.dp else 36.dp)
+                                .cornerRadius(10.dp)
+                                .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.18f))),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                provider = ImageProvider(RainDroidIcons.Play),
+                                contentDescription = null,
+                                colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
+                                modifier = GlanceModifier.size(18.dp),
+                            )
+                        }
+                        Spacer(modifier = GlanceModifier.width(8.dp))
                     }
-                    Spacer(modifier = GlanceModifier.width(8.dp))
+
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        Text(
+                            text = track.title.ifBlank { "Ready to Play" },
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = appearance.onSurfaceArgb.toGlanceColorProvider(),
+                                fontSize = (13f * appearance.textScale.multiplier).sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                            ),
+                        )
+                        if (!sizeClass.isCompactHeight) {
+                            Text(
+                                text = track.artist.ifBlank { track.source.displayName },
+                                maxLines = 1,
+                                style = TextStyle(
+                                    color = appearance.mutedTextArgb.toGlanceColorProvider(),
+                                    fontSize = (11f * appearance.textScale.multiplier).sp,
+                                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                                ),
+                            )
+                            Spacer(modifier = GlanceModifier.height(4.dp))
+                            Text(
+                                text = sourcePillText,
+                                maxLines = 1,
+                                modifier = GlanceModifier
+                                    .cornerRadius(8.dp)
+                                    .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.20f)))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                style = TextStyle(
+                                    color = appearance.accentArgb.toGlanceColorProvider(),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                                ),
+                            )
+                        }
+                    }
                 }
 
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(
-                        text = track.title.ifBlank { "Ready to Play" },
-                        maxLines = 1,
-                        style = TextStyle(
-                            color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                            fontSize = (13f * appearance.textScale.multiplier).sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                        ),
-                    )
-                    Text(
-                        text = track.artist.ifBlank { track.source.displayName },
-                        maxLines = 1,
-                        style = TextStyle(
-                            color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                            fontSize = (11f * appearance.textScale.multiplier).sp,
-                            fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                        ),
-                    )
-                    Spacer(modifier = GlanceModifier.height(4.dp))
-                    Text(
-                        text = sourcePillText,
-                        maxLines = 1,
-                        modifier = GlanceModifier
-                            .cornerRadius(8.dp)
-                            .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.20f)))
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                        style = TextStyle(
-                            color = appearance.accentArgb.toGlanceColorProvider(),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                        ),
+                Spacer(modifier = GlanceModifier.width(8.dp))
+                val btnSize = if (sizeClass.isCompactHeight) 32.dp else 38.dp
+                val cornerR = if (sizeClass.isCompactHeight) 16.dp else 19.dp
+                val btnInk = if (androidx.core.graphics.ColorUtils.calculateLuminance(appearance.accentArgb) > 0.45) {
+                    0xFF0F172A.toInt()
+                } else {
+                    0xFFF8FAFC.toInt()
+                }
+                Box(
+                    modifier = GlanceModifier
+                        .size(btnSize)
+                        .cornerRadius(cornerR)
+                        .background(Color(appearance.accentArgb))
+                        .clickable(playPauseAction),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        provider = ImageProvider(if (track.isPlaying) RainDroidIcons.Pause else RainDroidIcons.Play),
+                        contentDescription = if (track.isPlaying) "Pause" else "Play",
+                        colorFilter = ColorFilter.tint(btnInk.toGlanceColorProvider()),
+                        modifier = GlanceModifier.size(if (sizeClass.isCompactHeight) 16.dp else 18.dp),
                     )
                 }
             }

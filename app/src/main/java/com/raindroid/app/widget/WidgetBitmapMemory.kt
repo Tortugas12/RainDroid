@@ -137,6 +137,13 @@ object WidgetBitmapMemory {
         }
         val sweep = (clampedPct / 100f) * 270f
         if (sweep > 0.5f) {
+            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = stroke * 1.9f
+                strokeCap = Paint.Cap.ROUND
+                color = ColorMath.withAlpha(accentArgb, 0.24f)
+            }
+            canvas.drawArc(rect, 135f, sweep, false, glowPaint)
             canvas.drawArc(rect, 135f, sweep, false, progressPaint)
         }
 

@@ -20,6 +20,7 @@ import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
@@ -38,6 +39,8 @@ import com.raindroid.app.widget.OpenShortcutActionCallback
 import com.raindroid.app.widget.OpenSmartFolderPopupActionCallback
 import com.raindroid.app.widget.QuickDockCardStyle
 import com.raindroid.app.widget.QuickDockTileConfig
+import com.raindroid.app.widget.TileHeightTier
+import com.raindroid.app.widget.TileSizeClass
 import com.raindroid.app.widget.ToggleInlineFolderActionCallback
 import com.raindroid.app.widget.WidgetActionKeys
 import com.raindroid.app.widget.WidgetBitmapMemory
@@ -69,6 +72,7 @@ fun FolderGlanceTile(
     appWidgetId: Int,
     expandedFolderId: String?,
     appIcons: Map<String, Bitmap>,
+    sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
     modifier: GlanceModifier = GlanceModifier,
 ) {
     val widgetWidthDp = LocalSize.current.width.value
@@ -86,14 +90,35 @@ fun FolderGlanceTile(
             iconRes = RainDroidIcons.Folder,
             modifier = modifier,
         ) {
-            Text(
-                text = "Create a Smart Folder in Vault",
-                maxLines = 2,
-                style = TextStyle(
-                    color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                    fontSize = (11f * appearance.textScale.multiplier).sp,
-                ),
-            )
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = GlanceModifier
+                        .size(26.dp)
+                        .cornerRadius(8.dp)
+                        .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.18f))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        provider = ImageProvider(RainDroidIcons.Folder),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
+                        modifier = GlanceModifier.size(15.dp),
+                    )
+                }
+                Spacer(modifier = GlanceModifier.width(8.dp))
+                Text(
+                    text = "Create a Smart Folder in Vault",
+                    maxLines = 2,
+                    style = TextStyle(
+                        color = appearance.mutedTextArgb.toGlanceColorProvider(),
+                        fontSize = (11f * appearance.textScale.multiplier).sp,
+                        fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                    ),
+                )
+            }
         }
         return
     }
@@ -120,73 +145,24 @@ fun FolderGlanceTile(
         popupAction
     }
 
-    val useCompactMode = dockConfig.cardStyle == QuickDockCardStyle.COMPACT_BUTTON || launchableItems.isEmpty()
+    val showLauncherStrip = dockConfig.cardStyle == QuickDockCardStyle.LAUNCHER_STRIP &&
+        launchableItems.isNotEmpty() &&
+        sizeClass.heightTier == TileHeightTier.TALL
 
-    if (useCompactMode) {
+    if (!showLauncherStrip) {
         RainGlanceTileContainer(
             appearance = appearance,
             defaultTitle = folder.name,
             iconRes = if (isExpanded) RainDroidIcons.FolderOpen else RainDroidIcons.byKey(folder.iconName),
             modifier = modifier.clickable(triggerAction),
         ) {
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (appearance.showIcons) {
-                    Box(
-                        modifier = GlanceModifier
-                            .size(32.dp)
-                            .cornerRadius(10.dp)
-                            .background(Color(ColorMath.withAlpha(folderTint, 0.18f))),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Image(
-                            provider = ImageProvider(
-                                if (isExpanded) RainDroidIcons.FolderOpen else RainDroidIcons.byKey(folder.iconName),
-                            ),
-                            contentDescription = folder.name,
-                            colorFilter = ColorFilter.tint(folderTint.toGlanceColorProvider()),
-                            modifier = GlanceModifier.size(18.dp),
-                        )
-                    }
-                    Spacer(modifier = GlanceModifier.width(8.dp))
-                }
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(
-                        text = folder.name,
-                        maxLines = 1,
-                        style = TextStyle(
-                            color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                            fontSize = (13f * appearance.textScale.multiplier).sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                        ),
-                    )
-                    val subtitle = when {
-                        isInlineCompact -> "${folder.items.size} items · Inline tray"
-                        dockConfig.cardStyle == QuickDockCardStyle.COMPACT_BUTTON && folder.items.isNotEmpty() -> "Open Dock"
-                        folder.items.isNotEmpty() -> "${folder.items.size} items · Open Dock"
-                        else -> "Tap to open dock"
-                    }
-                    Text(
-                        text = subtitle,
-                        maxLines = 1,
-                        style = TextStyle(
-                            color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                            fontSize = (10f * appearance.textScale.multiplier).sp,
-                            fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                        ),
-                    )
-                }
-                Spacer(modifier = GlanceModifier.width(6.dp))
-                Image(
-                    provider = ImageProvider(RainDroidIcons.ChevronRight),
-                    contentDescription = "Open Dock",
-                    colorFilter = ColorFilter.tint(appearance.mutedTextArgb.toGlanceColorProvider()),
-                    modifier = GlanceModifier.size(16.dp),
-                )
-            }
+            OpenDockButtonRow(
+                appearance = appearance,
+                folderTint = folderTint,
+                iconRes = if (isExpanded) RainDroidIcons.FolderOpen else RainDroidIcons.byKey(folder.iconName),
+                label = if (isInlineCompact) folder.name else "Open Dock",
+                withGlassRim = false,
+            )
 
             if (isExpanded && folder.items.isNotEmpty()) {
                 Spacer(modifier = GlanceModifier.height(8.dp))
@@ -250,8 +226,8 @@ fun FolderGlanceTile(
         return
     }
 
-    val visibleApps = launchableItems.take(dockConfig.maxSlots.coerceIn(1, 5))
-    val hiddenCount = (folder.items.size - visibleApps.size).coerceAtLeast(0)
+    val maxIconsForWidth = if (sizeClass.isNarrowWidth) 2 else if (sizeClass.isWideWidth) 5 else 4
+    val visibleApps = launchableItems.take(dockConfig.maxSlots.coerceIn(1, maxIconsForWidth))
 
     RainGlanceTileContainer(
         appearance = appearance,
@@ -264,7 +240,7 @@ fun FolderGlanceTile(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             visibleApps.forEachIndexed { idx, item ->
-                if (idx > 0) Spacer(modifier = GlanceModifier.width(5.dp))
+                if (idx > 0) Spacer(modifier = GlanceModifier.width(6.dp))
                 val itemClick = when (item.itemType) {
                     DeckItemType.APP -> actionRunCallback<LaunchAppActionCallback>(
                         actionParametersOf(
@@ -278,78 +254,116 @@ fun FolderGlanceTile(
                     DeckItemType.INTERNAL_WIDGET, DeckItemType.EXTERNAL_APPWIDGET_HOOK -> popupAction
                 }
                 val bmp = if (item.itemType == DeckItemType.APP) appIcons[item.packageName] else null
-                Column(
+                Box(
                     modifier = GlanceModifier
                         .defaultWeight()
+                        .height(40.dp)
                         .cornerRadius(12.dp)
                         .background(Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.08f)))
-                        .clickable(itemClick)
-                        .padding(vertical = 6.dp, horizontal = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .clickable(itemClick),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (item.itemType == DeckItemType.APP) {
-                        if (bmp != null && !bmp.isRecycled) {
-                            Image(
-                                provider = ImageProvider(bmp),
-                                contentDescription = item.label,
-                                modifier = GlanceModifier.size(24.dp),
-                            )
-                        } else {
-                            Image(
-                                provider = ImageProvider(RainDroidIcons.byKey(item.iconKey)),
-                                contentDescription = item.label,
-                                colorFilter = ColorFilter.tint(folderTint.toGlanceColorProvider()),
-                                modifier = GlanceModifier.size(22.dp),
-                            )
-                        }
+                    if (item.itemType == DeckItemType.APP && bmp != null && !bmp.isRecycled) {
+                        Image(
+                            provider = ImageProvider(bmp),
+                            contentDescription = item.label,
+                            modifier = GlanceModifier.size(26.dp),
+                        )
                     } else {
                         Image(
                             provider = ImageProvider(RainDroidIcons.byKey(item.iconKey)),
                             contentDescription = item.label,
                             colorFilter = ColorFilter.tint(folderTint.toGlanceColorProvider()),
-                            modifier = GlanceModifier.size(22.dp),
+                            modifier = GlanceModifier.size(24.dp),
                         )
                     }
-                    Spacer(modifier = GlanceModifier.height(3.dp))
-                    Text(
-                        text = item.label,
-                        maxLines = 1,
-                        style = TextStyle(
-                            color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                            fontSize = 9.5f.sp,
-                            fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                        ),
-                    )
                 }
             }
-            Spacer(modifier = GlanceModifier.width(5.dp))
-            Column(
+        }
+        Spacer(modifier = GlanceModifier.height(8.dp))
+        OpenDockButtonRow(
+            appearance = appearance,
+            folderTint = folderTint,
+            iconRes = RainDroidIcons.byKey(folder.iconName),
+            label = "Open Dock",
+            withGlassRim = true,
+            onClickModifier = GlanceModifier.clickable(popupAction),
+        )
+    }
+}
+
+@Composable
+private fun OpenDockButtonRow(
+    appearance: ResolvedCardAppearance,
+    folderTint: Int,
+    iconRes: Int,
+    label: String,
+    withGlassRim: Boolean,
+    onClickModifier: GlanceModifier = GlanceModifier,
+) {
+    val rowContent: @Composable () -> Unit = {
+        Row(
+            modifier = GlanceModifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (appearance.showIcons) {
+                Box(
+                    modifier = GlanceModifier
+                        .size(30.dp)
+                        .cornerRadius(9.dp)
+                        .background(Color(ColorMath.withAlpha(folderTint, 0.18f))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        provider = ImageProvider(iconRes),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(folderTint.toGlanceColorProvider()),
+                        modifier = GlanceModifier.size(17.dp),
+                    )
+                }
+                Spacer(modifier = GlanceModifier.width(8.dp))
+            }
+            Text(
+                text = label,
+                maxLines = 1,
+                modifier = GlanceModifier.defaultWeight(),
+                style = TextStyle(
+                    color = appearance.onSurfaceArgb.toGlanceColorProvider(),
+                    fontSize = (13f * appearance.textScale.multiplier).sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                ),
+            )
+            Spacer(modifier = GlanceModifier.width(6.dp))
+            Image(
+                provider = ImageProvider(RainDroidIcons.ChevronRight),
+                contentDescription = label,
+                colorFilter = ColorFilter.tint(appearance.mutedTextArgb.toGlanceColorProvider()),
+                modifier = GlanceModifier.size(16.dp),
+            )
+        }
+    }
+
+    if (withGlassRim) {
+        Box(
+            modifier = onClickModifier
+                .fillMaxWidth()
+                .cornerRadius(12.dp)
+                .background(Color(ColorMath.withAlpha(appearance.borderArgb, 0.35f)))
+                .padding(1.dp),
+        ) {
+            Box(
                 modifier = GlanceModifier
-                    .defaultWeight()
-                    .cornerRadius(12.dp)
-                    .background(Color(ColorMath.withAlpha(folderTint, 0.18f)))
-                    .clickable(popupAction)
-                    .padding(vertical = 6.dp, horizontal = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .fillMaxSize()
+                    .cornerRadius(11.dp)
+                    .background(Color(ColorMath.withAlpha(appearance.backgroundArgb, 0.92f)))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                Image(
-                    provider = ImageProvider(RainDroidIcons.byKey(folder.iconName)),
-                    contentDescription = "Open Dock",
-                    colorFilter = ColorFilter.tint(folderTint.toGlanceColorProvider()),
-                    modifier = GlanceModifier.size(22.dp),
-                )
-                Spacer(modifier = GlanceModifier.height(3.dp))
-                Text(
-                    text = if (hiddenCount > 0) "+$hiddenCount Dock" else "Dock",
-                    maxLines = 1,
-                    style = TextStyle(
-                        color = folderTint.toGlanceColorProvider(),
-                        fontSize = 9.5f.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                    ),
-                )
+                rowContent()
             }
         }
+    } else {
+        rowContent()
     }
 }

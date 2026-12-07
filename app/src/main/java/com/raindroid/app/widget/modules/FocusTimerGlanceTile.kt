@@ -1,5 +1,6 @@
 package com.raindroid.app.widget.modules
 
+import android.appwidget.AppWidgetManager
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -29,7 +30,10 @@ import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.widget.FocusTimerActionCallback
+import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
+import com.raindroid.app.widget.TileSizeClass
 import com.raindroid.app.widget.WidgetActionKeys
+import com.raindroid.app.widget.WidgetModuleType
 import java.util.Locale
 
 data class FocusTimerSnapshot(
@@ -52,6 +56,9 @@ fun FocusTimerGlanceTile(
     appearance: ResolvedCardAppearance,
     timer: FocusTimerSnapshot,
     nowMs: Long = System.currentTimeMillis(),
+    appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+    tileId: String = "",
+    sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
     modifier: GlanceModifier = GlanceModifier,
 ) {
     val remSec = timer.effectiveRemainingSeconds(nowMs)
@@ -63,19 +70,28 @@ fun FocusTimerGlanceTile(
         appearance = appearance,
         defaultTitle = "Focus Timer",
         iconRes = RainDroidIcons.SleepTimer,
-        modifier = modifier,
+        modifier = modifier.clickable(
+            actionRunCallback<OpenCardDetailPopupActionCallback>(
+                actionParametersOf(
+                    WidgetActionKeys.MODULE_TYPE to WidgetModuleType.FOCUS_TIMER.name,
+                    WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+                    WidgetActionKeys.TILE_ID to tileId,
+                ),
+            ),
+        ),
     ) {
+        val timeFontSize = if (sizeClass.isCompactHeight) 18f else 22f
         Text(
             text = formatted,
             maxLines = 1,
             style = TextStyle(
                 color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                fontSize = (22f * appearance.textScale.multiplier).sp,
+                fontSize = (timeFontSize * appearance.textScale.multiplier).sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = appearance.fontFamily.toGlanceFontFamily(),
             ),
         )
-        Spacer(modifier = GlanceModifier.height(6.dp))
+        Spacer(modifier = GlanceModifier.height(if (sizeClass.isCompactHeight) 4.dp else 6.dp))
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

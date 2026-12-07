@@ -6,31 +6,23 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,17 +44,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.raindroid.app.RainDroidApplication
 import com.raindroid.app.core.design.BuiltInSkinPacks
@@ -84,13 +69,6 @@ import java.util.Locale
 /**
  * Sleek translucent Floating Media Hub & Source Switcher Popup launched by tapping
  * the Source Pill on MediaGlanceTile.
- *
- * rev_02 fixes:
- * - Never calls systemVolumeObserver.stop() (preserves global process-lifetime observer)
- * - Explicit contentColor = MaterialTheme.colorScheme.onSurface on translucent Surface
- * - Live 60fps AudioVisualizerBar below track metadata
- * - Listener Health status chip + 1-tap Reconnect Listener
- * - Edit Sources button opening manual MediaSourceManagerDialog
  */
 class MediaHubPopupActivity : ComponentActivity() {
 
@@ -183,93 +161,13 @@ private fun MediaHubPopupOverlay(
         container.liveMediaArtworkCache.currentColors()?.accentHex?.let { Color(ColorMath.parseHex(it)) }
     }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.key == Key.Escape) {
-                    onDismiss()
-                    true
-                } else {
-                    false
-                }
-            }
-            .background(Color.Black.copy(alpha = 0.34f))
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = onDismiss,
-            ),
+    RainPopupShell(
+        title = "Media Hub",
+        iconRes = RainDroidIcons.Play,
+        anchorX = anchorX,
+        anchorY = anchorY,
+        onDismiss = onDismiss,
     ) {
-        val density = LocalDensity.current
-        val containerW = with(density) { maxWidth.roundToPx() }
-        val containerH = with(density) { maxHeight.roundToPx() }
-        val popupWidthPx = with(density) { (maxWidth.coerceAtMost(440.dp) - 24.dp).coerceAtLeast(280.dp).roundToPx() }
-        val estHeightPx = (containerH * 0.72f).toInt()
-        val marginPx = with(density) { 16.dp.roundToPx() }
-
-        val placement = AnchorPositionMath.calculateAnchoredPopupOffset(
-            containerWidthPx = containerW,
-            containerHeightPx = containerH,
-            popupWidthPx = popupWidthPx,
-            popupHeightPx = estHeightPx,
-            anchorCenterXPx = anchorX,
-            anchorCenterYPx = anchorY,
-            marginPx = marginPx,
-        )
-
-        Surface(
-            modifier = Modifier
-                .offset { IntOffset(placement.offsetX, placement.offsetY) }
-                .width(with(density) { popupWidthPx.toDp() })
-                .heightIn(max = with(density) { placement.maxHeightPx.toDp() })
-                .clickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() },
-                    onClick = {},
-                ),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
-            shadowElevation = 20.dp,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            painter = painterResource(RainDroidIcons.Play),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Media Hub",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            painter = painterResource(RainDroidIcons.Close),
-                            contentDescription = "Close Media Hub",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
 
                 // 1-Tap Listener Health & Rebind Status Chip
                 ListenerHealthStatusRow(listenerConnected = diagnostic.listenerConnected)
@@ -633,8 +531,6 @@ private fun MediaHubPopupOverlay(
                     }
                 }
             }
-        }
-    }
 
     if (showManageSourcesDialog) {
         MediaSourceManagerDialog(

@@ -12,10 +12,12 @@ import androidx.glance.ImageProvider
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.ColumnScope
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
@@ -26,6 +28,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.FontFamilyChoice
 import com.raindroid.app.core.design.HorizontalAlignChoice
 import com.raindroid.app.core.design.ResolvedCardAppearance
@@ -64,48 +67,71 @@ fun RainGlanceTileContainer(
     val radius = appearance.cornerRadiusDp.dp
     val isFrameless = appearance.surfaceStyle == SurfaceStyle.FRAMELESS
 
-    val surfaceModifier = if (isFrameless) {
-        modifier.padding(pad)
-    } else {
-        modifier
-            .cornerRadius(radius)
-            .background(Color(appearance.backgroundArgb))
-            .padding(pad)
-    }
-
-    Column(
-        modifier = surfaceModifier,
-        horizontalAlignment = appearance.horizontalAlignment.toGlanceHorizontalAlignment(),
-        verticalAlignment = verticalAlignment,
-    ) {
-        if (appearance.showHeader) {
-            val headerTitle = appearance.customTitle?.takeIf { it.isNotBlank() } ?: defaultTitle
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (appearance.showIcons) {
-                    Image(
-                        provider = ImageProvider(iconRes),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
-                        modifier = GlanceModifier.size(14.dp),
-                    )
-                    Spacer(modifier = GlanceModifier.width(6.dp))
-                }
-                Text(
-                    text = headerTitle.uppercase(),
-                    maxLines = 1,
-                    style = TextStyle(
-                        color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                        fontSize = (10f * appearance.textScale.multiplier).sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                    ),
-                )
-            }
-            Spacer(modifier = GlanceModifier.height(4.dp))
+    if (isFrameless) {
+        Column(
+            modifier = modifier.padding(pad),
+            horizontalAlignment = appearance.horizontalAlignment.toGlanceHorizontalAlignment(),
+            verticalAlignment = verticalAlignment,
+        ) {
+            TileHeaderIfEnabled(appearance, defaultTitle, iconRes)
+            content()
         }
-        content()
+    } else {
+        val rimColor = Color(ColorMath.withAlpha(appearance.borderArgb, 0.45f))
+        val innerRadius = (appearance.cornerRadiusDp - 1).coerceAtLeast(0).dp
+        Box(
+            modifier = modifier
+                .cornerRadius(radius)
+                .background(rimColor)
+                .padding(1.dp),
+        ) {
+            Column(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .cornerRadius(innerRadius)
+                    .background(Color(appearance.backgroundArgb))
+                    .padding(pad),
+                horizontalAlignment = appearance.horizontalAlignment.toGlanceHorizontalAlignment(),
+                verticalAlignment = verticalAlignment,
+            ) {
+                TileHeaderIfEnabled(appearance, defaultTitle, iconRes)
+                content()
+            }
+        }
     }
+}
+
+@Composable
+private fun TileHeaderIfEnabled(
+    appearance: ResolvedCardAppearance,
+    defaultTitle: String,
+    @DrawableRes iconRes: Int,
+) {
+    if (!appearance.showHeader) return
+    val headerTitle = appearance.customTitle?.takeIf { it.isNotBlank() } ?: defaultTitle
+    Row(
+        modifier = GlanceModifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (appearance.showIcons) {
+            Image(
+                provider = ImageProvider(iconRes),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
+                modifier = GlanceModifier.size(14.dp),
+            )
+            Spacer(modifier = GlanceModifier.width(6.dp))
+        }
+        Text(
+            text = headerTitle.uppercase(),
+            maxLines = 1,
+            style = TextStyle(
+                color = appearance.mutedTextArgb.toGlanceColorProvider(),
+                fontSize = (10f * appearance.textScale.multiplier).sp,
+                fontWeight = FontWeight.Medium,
+                fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+            ),
+        )
+    }
+    Spacer(modifier = GlanceModifier.height(4.dp))
 }

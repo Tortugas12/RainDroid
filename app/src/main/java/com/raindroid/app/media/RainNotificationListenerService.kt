@@ -7,7 +7,6 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
@@ -24,9 +23,6 @@ class RainNotificationListenerService : NotificationListenerService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var mediaSessionManager: MediaSessionManager? = null
     private var serviceEventObserver: SystemVolumeObserver? = null
-
-    @Volatile
-    private var isScreenOn: Boolean = true
 
     private val activeSessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
         handleControllersChanged(controllers)
@@ -50,17 +46,6 @@ class RainNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private val progressTicker = object : Runnable {
-        override fun run() {
-            val container = appContainerOrNull() ?: return
-            val track = container.activeMediaSessionRegistry.trackState.value
-            if (isScreenOn && track.isPlaying) {
-                container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_progress_tick")
-                mainHandler.postDelayed(this, TICK_INTERVAL_MS)
-            }
-        }
-    }
-
     override fun onListenerConnected() {
         super.onListenerConnected()
         activeInstance = this
@@ -68,15 +53,9 @@ class RainNotificationListenerService : NotificationListenerService() {
         val container = appContainerOrNull() ?: return
         container.activeMediaSessionRegistry.setListenerConnected(true)
 
-        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
-        isScreenOn = powerManager?.isInteractive ?: true
-
         serviceEventObserver = SystemVolumeObserver(
             context = applicationContext,
-            onScreenStateChanged = { screenOn ->
-                isScreenOn = screenOn
-                rescheduleTicker()
-            },
+            onScreenStateChanged = { _ -> },
             onVolumeChanged = {
                 container.systemVolumeObserver.refreshVolume()
                 container.widgetSyncCoordinator.requestImmediateMediaRefresh("volume_changed")
@@ -133,7 +112,6 @@ class RainNotificationListenerService : NotificationListenerService() {
     private fun handleControllersChanged(controllers: List<MediaController>?) {
         val container = appContainerOrNull() ?: return
         container.activeMediaSessionRegistry.updateActiveControllers(controllers)
-        rescheduleTicker()
     }
 
     private fun syncNotificationsNow() {
@@ -141,20 +119,10 @@ class RainNotificationListenerService : NotificationListenerService() {
         val active = runCatching { activeNotifications }.getOrNull()
         container.activeMediaSessionRegistry.syncFromNotifications(active)
         container.notificationSummaryRepository.onActiveNotificationsUpdated(active)
-        rescheduleTicker()
-    }
-
-    private fun rescheduleTicker() {
-        mainHandler.removeCallbacks(progressTicker)
-        val container = appContainerOrNull() ?: return
-        if (isScreenOn && container.activeMediaSessionRegistry.trackState.value.isPlaying) {
-            mainHandler.postDelayed(progressTicker, TICK_INTERVAL_MS)
-        }
     }
 
     private fun cleanupListener() {
         if (activeInstance === this) activeInstance = null
-        mainHandler.removeCallbacks(progressTicker)
         mainHandler.removeCallbacks(postCommandSyncRunnable)
         mainHandler.removeCallbacks(followUpSyncRunnable)
         runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(activeSessionsListener) }
@@ -166,7 +134,6 @@ class RainNotificationListenerService : NotificationListenerService() {
     private fun appContainerOrNull() = (applicationContext as? RainDroidApplication)?.container
 
     companion object {
-        private const val TICK_INTERVAL_MS = 10_000L
         private const val FOLLOW_UP_SYNC_DELAY_MS = 900L
         private const val FORCE_REBIND_FALLBACK_DELAY_MS = 1_500L
 

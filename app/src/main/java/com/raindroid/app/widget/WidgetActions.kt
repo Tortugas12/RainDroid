@@ -88,7 +88,14 @@ class ToggleInlineFolderActionCallback : ActionCallback {
                 }
             }
         }
-        RainDroidGlanceWidget().update(context, glanceId)
+        val app = context.applicationContext as? RainDroidApplication
+        val appWidgetId = runCatching { GlanceAppWidgetManager(context).getAppWidgetId(glanceId) }
+            .getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
+        if (app != null && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            app.container.widgetSyncCoordinator.refreshWidgetNow(appWidgetId, "inline_folder_toggled")
+        } else {
+            RainDroidGlanceWidget().update(context, glanceId)
+        }
     }
 }
 
@@ -285,6 +292,22 @@ class CycleStackedTileActionCallback : ActionCallback {
         val updatedSpec = GridLayoutReducer.cycleStackedTile(config.canvasSpec, tileId, delta)
         app.container.widgetConfigRepository.saveConfig(config.copy(canvasSpec = updatedSpec))
         app.container.widgetSyncCoordinator.requestImmediateWidgetRefresh(appWidgetId, "stacked_tile_cycled")
+    }
+}
+
+class CycleWidgetPageActionCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val appWidgetId = parameters[WidgetActionKeys.APP_WIDGET_ID]
+            ?: runCatching { GlanceAppWidgetManager(context).getAppWidgetId(glanceId) }
+                .getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+
+        val app = context.applicationContext as? RainDroidApplication ?: return
+        val config = app.container.widgetConfigRepository.getExistingConfig(appWidgetId) ?: return
+        val delta = parameters[WidgetActionKeys.STACK_DELTA] ?: 1
+        val updatedSpec = GridLayoutReducer.cycleWidgetPage(config.canvasSpec, delta)
+        app.container.widgetConfigRepository.saveConfig(config.copy(canvasSpec = updatedSpec))
+        app.container.widgetSyncCoordinator.refreshWidgetNow(appWidgetId, "widget_page_cycled")
     }
 }
 

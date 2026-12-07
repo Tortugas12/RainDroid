@@ -1,23 +1,37 @@
 package com.raindroid.app.widget.modules
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
+import androidx.glance.layout.size
+import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.data.repo.NotificationSummaryItem
 import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
+import com.raindroid.app.widget.TileHeightTier
+import com.raindroid.app.widget.TileSizeClass
 import com.raindroid.app.widget.WidgetActionKeys
 import com.raindroid.app.widget.WidgetModuleType
 
@@ -28,6 +42,7 @@ fun NotificationsGlanceTile(
     listenerConnected: Boolean,
     appWidgetId: Int,
     tileId: String,
+    sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
     modifier: GlanceModifier = GlanceModifier,
 ) {
     RainGlanceTileContainer(
@@ -45,32 +60,29 @@ fun NotificationsGlanceTile(
         ),
     ) {
         if (!listenerConnected) {
-            Text(
-                text = "Enable Notification Access in Settings",
-                maxLines = 2,
-                style = TextStyle(
-                    color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                    fontSize = (11f * appearance.textScale.multiplier).sp,
-                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                ),
+            NotificationStatusRow(
+                appearance = appearance,
+                title = "Enable Notification Access",
+                hint = if (sizeClass.isCompactHeight) null else "Tap to enable",
             )
             return@RainGlanceTileContainer
         }
 
         if (notifications.isEmpty()) {
-            Text(
-                text = "All caught up",
-                maxLines = 1,
-                style = TextStyle(
-                    color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                    fontSize = (12f * appearance.textScale.multiplier).sp,
-                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                ),
+            NotificationStatusRow(
+                appearance = appearance,
+                title = "All caught up",
+                hint = null,
             )
             return@RainGlanceTileContainer
         }
 
-        notifications.take(3).forEachIndexed { idx, item ->
+        val maxRows = when (sizeClass.heightTier) {
+            TileHeightTier.COMPACT -> 1
+            TileHeightTier.STANDARD -> 2
+            TileHeightTier.TALL -> 4
+        }
+        notifications.take(maxRows).forEachIndexed { idx, item ->
             if (idx > 0) Spacer(modifier = GlanceModifier.height(4.dp))
             Column(modifier = GlanceModifier.fillMaxWidth()) {
                 Text(
@@ -83,7 +95,7 @@ fun NotificationsGlanceTile(
                         fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                     ),
                 )
-                if (item.preview.isNotBlank()) {
+                if (item.preview.isNotBlank() && !sizeClass.isCompactHeight) {
                     Text(
                         text = item.preview,
                         maxLines = 1,
@@ -94,6 +106,57 @@ fun NotificationsGlanceTile(
                         ),
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationStatusRow(
+    appearance: ResolvedCardAppearance,
+    title: String,
+    hint: String?,
+) {
+    Row(
+        modifier = GlanceModifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = GlanceModifier
+                .size(26.dp)
+                .cornerRadius(8.dp)
+                .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.18f))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                provider = ImageProvider(RainDroidIcons.Notifications),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
+                modifier = GlanceModifier.size(15.dp),
+            )
+        }
+        Spacer(modifier = GlanceModifier.width(8.dp))
+        Column(modifier = GlanceModifier.defaultWeight()) {
+            Text(
+                text = title,
+                maxLines = 1,
+                style = TextStyle(
+                    color = appearance.onSurfaceArgb.toGlanceColorProvider(),
+                    fontSize = (12f * appearance.textScale.multiplier).sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                ),
+            )
+            if (hint != null) {
+                Text(
+                    text = hint,
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = appearance.mutedTextArgb.toGlanceColorProvider(),
+                        fontSize = (10f * appearance.textScale.multiplier).sp,
+                        fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                    ),
+                )
             }
         }
     }

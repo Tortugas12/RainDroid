@@ -1,37 +1,37 @@
-# RainDroid (`v2.2.0`)
+# RainDroid (`v2.1.0`)
 
-**Rainmeter-inspired Glance-to-Popup HUD canvas for Android — clean, scannable home-screen widgets paired with a standout Quick Dock launcher, unified-order floating Smart Folders, configurable stacked card pagers, Smart Decks auto-switching, and a Custom Theme Color Studio.**
+**Rainmeter-inspired Glance-to-Popup HUD canvas for Android — ultra-responsive home-screen widgets with frosted-glass 1dp rim borders, a single global bottom page switcher with directional slide transitions, responsive slot-aware cards, an upgraded Quick Dock launcher, and a unified floating popup experience.**
 
 ---
 
 ## What's Inside
 
-- **Standout Quick Dock Card (`SMART_FOLDER`)**:
-  - **Launcher Strip Mode (Default)**: Shows your pinned apps and web shortcuts directly on the home-screen card for 1-tap launching (keeping internal and 3rd-party widgets tucked cleanly inside the floating popup), with a dedicated right-edge **Dock** button to open the full popup.
-  - **Open Dock Button Mode**: Switch any Quick Dock card to a sleek compact **"Open Dock"** tile in Style Studio whenever you want a minimal folder trigger even with pinned apps inside.
-  - **Unified Popup Ordering**: Arrange apps, shortcuts, internal RainDroid widgets, and 3rd-party `AppWidgetHost` widgets in any vertical order in **Folders & Vault** — the floating popup honors your exact `sortOrder`.
-- **Glance-to-Popup HUD Model**:
-  - **Clock / Analog Clock** → Native live `TextClock` on the widget; tap for Stopwatch, Focus/Quick Timer presets, and 1-tap **Open Clock**.
-  - **Weather** → Optional per-card **Show 3-Day Forecast** toggle (clean current-conditions-only or compact 3-day strip); tap for the full 5-day Open-Meteo popup.
-  - **Calendar & Pinned Notes** → Clean top-aligned lists with interactive on-widget checklists; tap for monthly calendar or full note editor.
-  - **Media** → Pure HUD card with album art and source badge; tap anywhere for the floating **Media Hub** with 60 fps audio visualizer, transport controls, volume, sleep timer, and source switcher.
-  - **Telemetry / Battery** → Live Battery %, charging status, RAM, Storage, Network, and 1-tap **Battery Settings**.
-  - **Notifications** → Filtered notification stream; tap any row in the popup to jump straight to that app.
-- **Configurable Stacked Card Slots**:
-  - Stack up to 3 cards in a single grid slot and switch cleanly with dedicated **Prev (`<`) / Next (`>`)** arrow buttons and active-page dots.
-  - Pick **Corner Arrows** (side-by-side arrows with dots underneath in the bottom-right corner) or **Bottom Single-Line** (`< • • >` along the bottom edge) per card in Style Studio.
-- **2D Direct-Manipulation Visual Canvas (`WidgetCanvasActivity`)**:
-  - WYSIWYG card previews, drag-and-drop grid editing, per-card surface/font/meter styling, **Save & Pin** for unpinned designs, rotation state preservation, and an unsaved-changes guard on Back.
+- **Instant-Response Reactive Widget Engine**:
+  - Layout edits, stacked page flips, media state changes, calendar permission grants, and folder updates reflect immediately on your pinned home-screen widgets without waiting for Glance session timeouts.
+  - Dedicated per-archetype Glance widget classes and serialized per-widget sync ensure every placed widget stays in sync across all 4 archetypes.
+- **Global Bottom Page Switcher & Directional Slide Transitions**:
+  - Stack up to 3 cards inside any grid slot — whenever a widget contains stacked slots, a single full-width **`[ < ]   • •   [ > ]`** pager dock appears automatically at the bottom of the widget (and hides completely when no cards are stacked).
+  - Non-stacked cards (like Clock or Quick Dock) stay anchored in place while stacked cards transition smoothly via directional `ViewFlipper` slides. Shorter stacks clamp cleanly on higher pages, and `<` / `>` wrap around.
+- **Responsive Slot-Aware Cards (`TileSizeClass`)**:
+  - Every card reads its exact slot dimensions (`Compact` / `Standard` / `Tall` × `Narrow` / `Medium` / `Wide`) when you resize the widget on your launcher, scaling typography and layout density cleanly without clipping — while always honoring your per-card Data toggles (such as **Show 3-Day Forecast** on Weather).
+- **Refined Quick Dock (`SMART_FOLDER`)**:
+  - **Launcher Strip Mode (Option A)**: Displays your direct-launch app icons cleanly above a full-width horizontal **`Open Dock`** button (matching the compact button style with tinted folder badge and chevron), and auto-collapses to the compact single-row **`Open Dock`** button if you shrink the slot to a tight 1-row height.
+  - **Open Dock Button Mode**: Dedicated sleek single-row **`Open Dock`** button.
+- **Live Media Card & Unified Floating Popups (`RainPopupShell`)**:
+  - **Media Card**: Shows album art, track metadata, source/status pill, and an inline circular **Play/Pause** button right on the home screen; tap the card body to open **Media Hub**.
+  - **Cohesive Popups**: Media Hub, Smart Folder Deck, Card Detail Popups (Clock, Calendar with direct **Grant Access**, Weather, Battery/Telemetry, Notes, Notifications, Focus Timer, Webhook), and Command Palette all share one unified frosted-glass shell that adapts to your active theme.
+- **Full Themeability**:
+  - Every 1dp glass rim border, glowing circular gauge halo, inline Media Play/Pause button, Quick Dock badge, bottom pager dock, and popup adapts dynamically to all built-in Skin Packs, Custom Theme Studio colors, Follow System, Album Adaptive, Wallpaper Chameleon, and Frameless mode.
 
 ---
 
 ## Handy Tips & Controls
 
-- **Long-press / Drag in Canvas**: Drag any card to move it, or grab the outer edge/corner handles to resize across columns and rows.
-- **Customize Quick Dock**: Tap a Quick Dock card → **Data** tab to pick its linked folder, switch between **Launcher Strip** and **Open Dock Button**, and set max direct-launch slots (`2`–`5`).
-- **Reorder Popup Items**: In **Vault → Smart Folders**, use the `↑` / `↓` arrows to place widgets above or below your shortcuts and apps — the floating dock reflects that exact order.
-- **Tune Weather Density**: Tap a Weather card → **Data** tab → toggle **Show 3-Day Forecast** off on compact `2×1` slots for a cleaner temperature-only HUD.
-- **Switch Stacked Cards**: Tap the dedicated `<` or `>` arrows on any stacked card to flip backward or forward, and choose **Corner Arrows** vs. **Bottom Single-Line** per card in **Data**.
+- **Switch Stacked Pages**: Tap the large `<` or `>` buttons on the bottom pager dock to slide stacked cards forward or backward while pinned cards stay put.
+- **Resize Freely on Your Launcher**: Drag your launcher's widget handles — RainDroid reserves the bottom pager height first and adapts each card's layout to its exact slot size.
+- **Keep Full Control Over Card Data**: Resizing a card larger unlocks room for optional sections, but per-card Data switches in Style Studio (like Weather's **Show 3-Day Forecast** or Quick Dock's **Max Direct Apps**) are always respected.
+- **1-Tap Media Control**: Tap the circular Play/Pause button on the Media card to pause or resume immediately, or tap the artwork/title/pill to open the full **Media Hub**.
+- **Grant Calendar Access in Place**: Tap the Calendar card when permission isn't granted yet and tap **Grant Calendar Access** directly inside the popup — the home-screen card refreshes immediately.
 
 ---
 

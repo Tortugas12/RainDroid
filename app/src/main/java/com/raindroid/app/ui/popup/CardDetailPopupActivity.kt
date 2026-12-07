@@ -13,41 +13,31 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,19 +52,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.raindroid.app.RainDroidApplication
 import com.raindroid.app.core.design.BuiltInSkinPacks
@@ -314,6 +297,7 @@ private fun CardDetailPopupOverlay(
 ) {
     val (headerTitle, headerIcon) = when (moduleType) {
         WidgetModuleType.CLOCK, WidgetModuleType.ANALOG_CLOCK -> "Clock & Timers" to RainDroidIcons.Clock
+        WidgetModuleType.FOCUS_TIMER -> "Focus Timer" to RainDroidIcons.SleepTimer
         WidgetModuleType.CALENDAR -> "Calendar" to RainDroidIcons.Calendar
         WidgetModuleType.WEATHER -> "Weather & 5-Day Forecast" to RainDroidIcons.WeatherPartly
         WidgetModuleType.TELEMETRY -> "System Telemetry" to RainDroidIcons.Ram
@@ -325,122 +309,40 @@ private fun CardDetailPopupOverlay(
         else -> moduleType.label to RainDroidIcons.Widgets
     }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.key == Key.Escape) {
-                    onDismiss()
-                    true
-                } else {
-                    false
-                }
-            }
-            .background(Color.Black.copy(alpha = 0.34f))
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = onDismiss,
-            ),
+    RainPopupShell(
+        title = headerTitle,
+        iconRes = headerIcon,
+        anchorX = anchorX,
+        anchorY = anchorY,
+        onDismiss = onDismiss,
     ) {
-        val density = LocalDensity.current
-        val containerW = with(density) { maxWidth.roundToPx() }
-        val containerH = with(density) { maxHeight.roundToPx() }
-        val popupWidthPx = with(density) { (maxWidth.coerceAtMost(440.dp) - 24.dp).coerceAtLeast(280.dp).roundToPx() }
-        val estHeightPx = (containerH * 0.72f).toInt()
-        val marginPx = with(density) { 16.dp.roundToPx() }
-
-        val placement = AnchorPositionMath.calculateAnchoredPopupOffset(
-            containerWidthPx = containerW,
-            containerHeightPx = containerH,
-            popupWidthPx = popupWidthPx,
-            popupHeightPx = estHeightPx,
-            anchorCenterXPx = anchorX,
-            anchorCenterYPx = anchorY,
-            marginPx = marginPx,
-        )
-
-        Surface(
-            modifier = Modifier
-                .offset { IntOffset(placement.offsetX, placement.offsetY) }
-                .width(with(density) { popupWidthPx.toDp() })
-                .heightIn(max = with(density) { placement.maxHeightPx.toDp() })
-                .clickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() },
-                    onClick = {},
-                ),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
-            shadowElevation = 20.dp,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            painter = painterResource(headerIcon),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = headerTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            painter = painterResource(RainDroidIcons.Close),
-                            contentDescription = "Close",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-
-                when (moduleType) {
-                    WidgetModuleType.CLOCK, WidgetModuleType.ANALOG_CLOCK ->
-                        ClockDetailPanel(container = container, onDismiss = onDismiss)
-                    WidgetModuleType.CALENDAR ->
-                        CalendarDetailPanel(container = container, onDismiss = onDismiss)
-                    WidgetModuleType.WEATHER ->
-                        WeatherDetailPanel(container = container)
-                    WidgetModuleType.TELEMETRY, WidgetModuleType.BATTERY_DETAIL ->
-                        TelemetryDetailPanel(container = container, onDismiss = onDismiss)
-                    WidgetModuleType.NOTES ->
-                        NotesDetailPanel(container = container, matchedTile = matchedTile, onDismiss = onDismiss)
-                    WidgetModuleType.NOTIFICATIONS ->
-                        NotificationsDetailPanel(container = container, onDismiss = onDismiss)
-                    WidgetModuleType.COUNTDOWN, WidgetModuleType.CUSTOM_BANNER ->
-                        BannerCountdownDetailPanel(
-                            moduleType = moduleType,
-                            appWidgetId = appWidgetId,
-                            matchedTile = matchedTile,
-                            onDismiss = onDismiss,
-                        )
-                    else ->
-                        BannerCountdownDetailPanel(
-                            moduleType = moduleType,
-                            appWidgetId = appWidgetId,
-                            matchedTile = matchedTile,
-                            onDismiss = onDismiss,
-                        )
-                }
-            }
+        when (moduleType) {
+            WidgetModuleType.CLOCK, WidgetModuleType.ANALOG_CLOCK, WidgetModuleType.FOCUS_TIMER ->
+                ClockDetailPanel(container = container, onDismiss = onDismiss)
+            WidgetModuleType.CALENDAR ->
+                CalendarDetailPanel(container = container, onDismiss = onDismiss)
+            WidgetModuleType.WEATHER ->
+                WeatherDetailPanel(container = container)
+            WidgetModuleType.TELEMETRY, WidgetModuleType.BATTERY_DETAIL ->
+                TelemetryDetailPanel(container = container, onDismiss = onDismiss)
+            WidgetModuleType.NOTES ->
+                NotesDetailPanel(container = container, matchedTile = matchedTile, onDismiss = onDismiss)
+            WidgetModuleType.NOTIFICATIONS ->
+                NotificationsDetailPanel(container = container, onDismiss = onDismiss)
+            WidgetModuleType.COUNTDOWN, WidgetModuleType.CUSTOM_BANNER ->
+                BannerCountdownDetailPanel(
+                    moduleType = moduleType,
+                    appWidgetId = appWidgetId,
+                    matchedTile = matchedTile,
+                    onDismiss = onDismiss,
+                )
+            else ->
+                BannerCountdownDetailPanel(
+                    moduleType = moduleType,
+                    appWidgetId = appWidgetId,
+                    matchedTile = matchedTile,
+                    onDismiss = onDismiss,
+                )
         }
     }
 }
@@ -607,6 +509,9 @@ private fun CalendarDetailPanel(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         hasPermission = granted || container.calendarRepository.hasCalendarPermission()
+        if (hasPermission) {
+            container.widgetSyncCoordinator.requestRefresh("calendar_permission_granted", debounceMs = 0L)
+        }
     }
 
     LaunchedEffect(hasPermission, activeMonth, prefs.visibleCalendarIds) {

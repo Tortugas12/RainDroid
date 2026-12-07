@@ -173,6 +173,19 @@ data class GridTileSpec(
         val safeIdx = ((activeStackIndex % stack.size) + stack.size) % stack.size
         return stack[safeIdx]
     }
+
+    fun effectiveModuleTypeForPage(pageIndex: Int): WidgetModuleType {
+        val stack = effectiveStack()
+        if (stack.size <= 1) return moduleType
+        val clampedIdx = pageIndex.coerceIn(0, stack.lastIndex)
+        return stack[clampedIdx]
+    }
+
+    fun clampedStackIndexForPage(pageIndex: Int): Int {
+        val stack = effectiveStack()
+        if (stack.size <= 1) return 0
+        return pageIndex.coerceIn(0, stack.lastIndex)
+    }
 }
 
 @Serializable
@@ -181,6 +194,8 @@ data class GridCanvasSpec(
     val columnsDesktop: Int = 6,
     val minRows: Int = 3,
     val tiles: List<GridTileSpec> = emptyList(),
+    val activePageIndex: Int = 0,
+    val lastPageDirection: Int = 1,
 )
 
 /**
@@ -461,19 +476,40 @@ object GridLayoutReducer {
         tileId: String,
         stackedModules: List<WidgetModuleType>,
     ): GridCanvasSpec {
+        val updatedTiles = spec.tiles.map { tile ->
+            if (tile.id == tileId) {
+                val normalized = stackedModules.distinct().take(3)
+                val safeStack = if (normalized.size <= 1) emptyList() else normalized
+                tile.copy(
+                    stackedModules = safeStack,
+                    activeStackIndex = if (safeStack.isEmpty()) 0 else tile.activeStackIndex.coerceIn(0, safeStack.lastIndex),
+                )
+            } else {
+                tile
+            }
+        }
+        val temp = spec.copy(tiles = updatedTiles)
+        val maxDepth = maxStackDepth(temp)
+        return temp.copy(activePageIndex = temp.activePageIndex.coerceIn(0, (maxDepth - 1).coerceAtLeast(0)))
+    }
+
+    fun maxStackDepth(spec: GridCanvasSpec): Int {
+        return spec.tiles.maxOfOrNull { it.effectiveStack().size }?.coerceAtLeast(1) ?: 1
+    }
+
+    fun cycleWidgetPage(
+        spec: GridCanvasSpec,
+        delta: Int = 1,
+    ): GridCanvasSpec {
+        val depth = maxStackDepth(spec)
+        if (depth <= 1) {
+            return spec.copy(activePageIndex = 0, lastPageDirection = 1)
+        }
+        val nextPage = ((spec.activePageIndex + delta) % depth + depth) % depth
+        val dir = if (delta < 0) -1 else 1
         return spec.copy(
-            tiles = spec.tiles.map { tile ->
-                if (tile.id == tileId) {
-                    val normalized = stackedModules.distinct().take(3)
-                    val safeStack = if (normalized.size <= 1) emptyList() else normalized
-                    tile.copy(
-                        stackedModules = safeStack,
-                        activeStackIndex = if (safeStack.isEmpty()) 0 else tile.activeStackIndex.coerceIn(0, safeStack.lastIndex),
-                    )
-                } else {
-                    tile
-                }
-            },
+            activePageIndex = nextPage,
+            lastPageDirection = dir,
         )
     }
 

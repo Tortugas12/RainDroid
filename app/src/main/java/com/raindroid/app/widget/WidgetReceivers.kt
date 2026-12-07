@@ -9,10 +9,37 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+class FullDeckGlanceWidget : RainDroidGlanceWidget(WidgetArchetype.FULL_DECK)
+class ModularGridGlanceWidget : RainDroidGlanceWidget(WidgetArchetype.MODULAR_GRID)
+class SmartFolderGlanceWidget : RainDroidGlanceWidget(WidgetArchetype.SMART_FOLDER_TILE)
+class CommandPillGlanceWidget : RainDroidGlanceWidget(WidgetArchetype.COMMAND_PILL)
+
+object RainDroidWidgetRegistry {
+    data class ReceiverBinding(
+        val archetype: WidgetArchetype,
+        val receiverClass: Class<out BaseRainDroidWidgetReceiver>,
+        val widgetFactory: () -> RainDroidGlanceWidget,
+    )
+
+    val allBindings: List<ReceiverBinding> = listOf(
+        ReceiverBinding(WidgetArchetype.FULL_DECK, FullDeckReceiver::class.java) { FullDeckGlanceWidget() },
+        ReceiverBinding(WidgetArchetype.MODULAR_GRID, ModularGridReceiver::class.java) { ModularGridGlanceWidget() },
+        ReceiverBinding(WidgetArchetype.SMART_FOLDER_TILE, SmartFolderTileReceiver::class.java) { SmartFolderGlanceWidget() },
+        ReceiverBinding(WidgetArchetype.COMMAND_PILL, CommandPillReceiver::class.java) { CommandPillGlanceWidget() },
+    )
+
+    fun widgetForArchetype(archetype: WidgetArchetype): RainDroidGlanceWidget = when (archetype) {
+        WidgetArchetype.FULL_DECK -> FullDeckGlanceWidget()
+        WidgetArchetype.MODULAR_GRID -> ModularGridGlanceWidget()
+        WidgetArchetype.SMART_FOLDER_TILE -> SmartFolderGlanceWidget()
+        WidgetArchetype.COMMAND_PILL -> CommandPillGlanceWidget()
+    }
+}
+
 abstract class BaseRainDroidWidgetReceiver(
-    private val archetype: WidgetArchetype,
+    archetype: WidgetArchetype,
 ) : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = RainDroidGlanceWidget(archetype)
+    override val glanceAppWidget: GlanceAppWidget = RainDroidWidgetRegistry.widgetForArchetype(archetype)
 
     override fun onUpdate(
         context: Context,

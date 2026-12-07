@@ -13,6 +13,7 @@ import com.raindroid.app.data.db.StylePresetEntity
 import com.raindroid.app.data.db.WidgetConfigDao
 import com.raindroid.app.data.db.WidgetConfigEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -48,6 +49,10 @@ class WidgetConfigRepository(
 
     suspend fun getExistingConfig(appWidgetId: Int): DecodedWidgetConfig? {
         return widgetConfigDao.getById(appWidgetId)?.let { decode(it) }
+    }
+
+    fun observeConfig(appWidgetId: Int): Flow<DecodedWidgetConfig?> {
+        return widgetConfigDao.observeById(appWidgetId).map { entity -> entity?.let { decode(it) } }
     }
 
     suspend fun getOrCreateConfig(

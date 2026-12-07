@@ -1,5 +1,7 @@
 package com.raindroid.app.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -13,22 +15,25 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
-/**
- * Application-scoped Glance redraw coordinator.
- * - Debounces non-urgent bursts via [requestRefresh].
- * - Provides un-debounced targeted media refresh via [requestImmediateMediaRefresh] for every
- *   placed widget whose GridCanvasSpec contains a MEDIA tile (or stacked MEDIA module).
- * - ALWAYS follows updateAppWidgetState with explicit RainDroidGlanceWidget().update(context, glanceId).
- */
 class WidgetSyncCoordinator(
     private val context: Context,
     private val widgetConfigRepository: WidgetConfigRepository? = null,
 ) {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val revisionCounter = AtomicLong(1L)
+    private val widgetMutexes = ConcurrentHashMap<Int, Mutex>()
     private var pendingJob: Job? = null
+
+    private data class ResolvedWidgetTarget(
+        val appWidgetId: Int,
+        val glanceId: GlanceId,
+        val widget: RainDroidGlanceWidget,
+    )
 
     fun requestRefresh(reason: String, debounceMs: Long = 160L) {
         pendingJob?.cancel()
@@ -38,10 +43,6 @@ class WidgetSyncCoordinator(
         }
     }
 
-    /**
-     * Bypasses debounce and immediately updates every placed Glance widget that contains a
-     * WidgetModuleType.MEDIA tile (including stacked slots) so track/play-pause changes feel instant.
-     */
     fun requestImmediateMediaRefresh(reason: String) {
         appScope.launch {
             refreshMediaWidgetsNow(reason)
@@ -49,14 +50,12 @@ class WidgetSyncCoordinator(
     }
 
     suspend fun refreshMediaWidgetsNow(reason: String) {
-        val manager = GlanceAppWidgetManager(context)
-        val glanceIds = runCatching { manager.getGlanceIds(RainDroidGlanceWidget::class.java) }
-            .getOrDefault(emptyList())
-        if (glanceIds.isEmpty()) return
+        val targets = resolveAllPlacedTargets()
+        if (targets.isEmpty()) return
 
         val repo = widgetConfigRepository
         if (repo == null) {
-            glanceIds.forEach { bumpAndRedraw(it, reason) }
+            targets.forEach { bumpAndRedraw(it, reason) }
             return
         }
 
@@ -73,53 +72,82 @@ class WidgetSyncCoordinator(
                 .toSet()
         }.getOrDefault(emptySet())
 
-        if (mediaWidgetIds.isEmpty()) {
-            glanceIds.forEach { bumpAndRedraw(it, reason) }
-            return
-        }
-
-        glanceIds.forEach { glanceId ->
-            val appWidgetId = runCatching { manager.getAppWidgetId(glanceId) }.getOrNull()
-            if (appWidgetId == null || appWidgetId in mediaWidgetIds) {
-                bumpAndRedraw(glanceId, reason)
-            }
-        }
+        val filtered = if (mediaWidgetIds.isEmpty()) targets else targets.filter { it.appWidgetId in mediaWidgetIds }
+        filtered.forEach { bumpAndRedraw(it, reason) }
     }
 
     fun requestImmediateWidgetRefresh(appWidgetId: Int, reason: String) {
         appScope.launch {
-            val manager = GlanceAppWidgetManager(context)
-            val glanceId = runCatching { manager.getGlanceIdBy(appWidgetId) }.getOrNull()
-            if (glanceId != null) {
-                bumpAndRedraw(glanceId, reason)
-            } else {
-                refreshAllWidgetsNow(reason)
-            }
+            refreshWidgetNow(appWidgetId, reason)
+        }
+    }
+
+    suspend fun refreshWidgetNow(appWidgetId: Int, reason: String) {
+        val target = resolveTargetByAppWidgetId(appWidgetId)
+        if (target != null) {
+            bumpAndRedraw(target, reason)
+        } else {
+            refreshAllWidgetsNow(reason)
         }
     }
 
     suspend fun refreshAllWidgetsNow(@Suppress("UNUSED_PARAMETER") reason: String) {
-        val manager = GlanceAppWidgetManager(context)
-        val glanceIds = runCatching { manager.getGlanceIds(RainDroidGlanceWidget::class.java) }
-            .getOrDefault(emptyList())
-        glanceIds.forEach { glanceId ->
-            bumpAndRedraw(glanceId, reason)
+        resolveAllPlacedTargets().forEach { target ->
+            bumpAndRedraw(target, reason)
         }
     }
 
-    private suspend fun bumpAndRedraw(glanceId: GlanceId, @Suppress("UNUSED_PARAMETER") reason: String) {
-        val nextRevision = revisionCounter.incrementAndGet()
-        runCatching {
-            updateAppWidgetState(
-                context = context,
-                definition = PreferencesGlanceStateDefinition,
-                glanceId = glanceId,
-            ) { prefs ->
-                prefs.toMutablePreferences().apply {
-                    this[KEY_SYNC_REVISION] = nextRevision
-                }
+    private fun resolveAllPlacedTargets(): List<ResolvedWidgetTarget> {
+        val awm = runCatching { AppWidgetManager.getInstance(context) }.getOrNull() ?: return emptyList()
+        val glanceManager = GlanceAppWidgetManager(context)
+        val results = ArrayList<ResolvedWidgetTarget>()
+        for (binding in RainDroidWidgetRegistry.allBindings) {
+            val ids = runCatching {
+                awm.getAppWidgetIds(ComponentName(context, binding.receiverClass))
+            }.getOrDefault(IntArray(0))
+            for (appWidgetId in ids) {
+                val glanceId = runCatching { glanceManager.getGlanceIdBy(appWidgetId) }.getOrNull() ?: continue
+                results += ResolvedWidgetTarget(
+                    appWidgetId = appWidgetId,
+                    glanceId = glanceId,
+                    widget = binding.widgetFactory(),
+                )
             }
-            RainDroidGlanceWidget().update(context, glanceId)
+        }
+        return results
+    }
+
+    private fun resolveTargetByAppWidgetId(appWidgetId: Int): ResolvedWidgetTarget? {
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return null
+        val awm = runCatching { AppWidgetManager.getInstance(context) }.getOrNull() ?: return null
+        val glanceManager = GlanceAppWidgetManager(context)
+        val glanceId = runCatching { glanceManager.getGlanceIdBy(appWidgetId) }.getOrNull() ?: return null
+        val providerClassName = runCatching { awm.getAppWidgetInfo(appWidgetId)?.provider?.className }.getOrNull()
+        val binding = RainDroidWidgetRegistry.allBindings.firstOrNull { it.receiverClass.name == providerClassName }
+            ?: RainDroidWidgetRegistry.allBindings.first()
+        return ResolvedWidgetTarget(
+            appWidgetId = appWidgetId,
+            glanceId = glanceId,
+            widget = binding.widgetFactory(),
+        )
+    }
+
+    private suspend fun bumpAndRedraw(target: ResolvedWidgetTarget, @Suppress("UNUSED_PARAMETER") reason: String) {
+        val mutex = widgetMutexes.computeIfAbsent(target.appWidgetId) { Mutex() }
+        mutex.withLock {
+            val nextRevision = revisionCounter.incrementAndGet()
+            runCatching {
+                updateAppWidgetState(
+                    context = context,
+                    definition = PreferencesGlanceStateDefinition,
+                    glanceId = target.glanceId,
+                ) { prefs ->
+                    prefs.toMutablePreferences().apply {
+                        this[KEY_SYNC_REVISION] = nextRevision
+                    }
+                }
+                target.widget.update(context, target.glanceId)
+            }
         }
     }
 

@@ -70,6 +70,7 @@ import com.raindroid.app.data.db.DeckItemType
 import com.raindroid.app.di.AppContainer
 import com.raindroid.app.ui.MainActivity
 import com.raindroid.app.ui.popup.DeckPopupActivity
+import com.raindroid.app.ui.popup.RainPopupTokens
 import kotlinx.coroutines.launch
 
 class CommandPaletteActivity : ComponentActivity() {
@@ -191,7 +192,7 @@ private fun CommandPaletteScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.42f))
+            .background(RainPopupTokens.ScrimColor)
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
@@ -231,11 +232,11 @@ private fun CommandPaletteScreen(
                     interactionSource = remember { MutableInteractionSource() },
                     onClick = {},
                 ),
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            shape = RoundedCornerShape(RainPopupTokens.CornerRadius),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = RainPopupTokens.SurfaceAlpha),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-            shadowElevation = 20.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = RainPopupTokens.BorderAlpha)),
+            shadowElevation = RainPopupTokens.ShadowElevation,
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 OutlinedTextField(

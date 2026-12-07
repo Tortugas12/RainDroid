@@ -505,7 +505,7 @@ private fun DirectManipulationCanvasScreen(
     suspend fun performSave() {
         if (config.appWidgetId > 0) {
             container.widgetConfigRepository.saveConfig(config)
-            container.widgetSyncCoordinator.requestImmediateWidgetRefresh(
+            container.widgetSyncCoordinator.refreshWidgetNow(
                 appWidgetId = config.appWidgetId,
                 reason = "canvas_saved",
             )
@@ -892,11 +892,6 @@ private fun DirectManipulationCanvasScreen(
                                                 config.copy(canvasSpec = GridLayoutReducer.updateTileStack(config.canvasSpec, id, stack)),
                                             )
                                         },
-                                        onUpdateStackPagerStyle = { id, style ->
-                                            onUpdateConfig(
-                                                config.copy(canvasSpec = GridLayoutReducer.updateTileStackPagerStyle(config.canvasSpec, id, style)),
-                                            )
-                                        },
                                     )
                                 } else {
                                     WidgetSkinSettingsPanel(
@@ -962,11 +957,6 @@ private fun DirectManipulationCanvasScreen(
                             onUpdateTileStack = { id, stack ->
                                 onUpdateConfig(
                                     config.copy(canvasSpec = GridLayoutReducer.updateTileStack(config.canvasSpec, id, stack)),
-                                )
-                            },
-                            onUpdateStackPagerStyle = { id, style ->
-                                onUpdateConfig(
-                                    config.copy(canvasSpec = GridLayoutReducer.updateTileStackPagerStyle(config.canvasSpec, id, style)),
                                 )
                             },
                         )

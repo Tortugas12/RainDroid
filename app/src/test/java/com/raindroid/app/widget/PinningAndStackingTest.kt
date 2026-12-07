@@ -321,10 +321,86 @@ class PinningAndStackingTest {
         )
     }
 
+    @Test
+    fun globalWidgetPageCyclesWrapsAndClampsShorterStacks() {
+        val spec = GridCanvasSpec(
+            tiles = listOf(
+                GridTileSpec(
+                    id = "single",
+                    moduleType = WidgetModuleType.CLOCK,
+                    col = 0,
+                    row = 0,
+                    colSpan = 2,
+                    rowSpan = 1,
+                ),
+                GridTileSpec(
+                    id = "two_stack",
+                    moduleType = WidgetModuleType.WEATHER,
+                    col = 2,
+                    row = 0,
+                    colSpan = 2,
+                    rowSpan = 1,
+                    stackedModules = listOf(WidgetModuleType.WEATHER, WidgetModuleType.CALENDAR),
+                ),
+                GridTileSpec(
+                    id = "three_stack",
+                    moduleType = WidgetModuleType.MEDIA,
+                    col = 0,
+                    row = 1,
+                    colSpan = 4,
+                    rowSpan = 1,
+                    stackedModules = listOf(WidgetModuleType.MEDIA, WidgetModuleType.NOTES, WidgetModuleType.TELEMETRY),
+                ),
+            ),
+        )
+
+        assertEquals(3, GridLayoutReducer.maxStackDepth(spec))
+        assertEquals(0, spec.activePageIndex)
+
+        val page1 = GridLayoutReducer.cycleWidgetPage(spec, delta = 1)
+        assertEquals(1, page1.activePageIndex)
+        assertEquals(1, page1.lastPageDirection)
+        assertEquals(WidgetModuleType.CLOCK, page1.tiles[0].effectiveModuleTypeForPage(page1.activePageIndex))
+        assertEquals(WidgetModuleType.CALENDAR, page1.tiles[1].effectiveModuleTypeForPage(page1.activePageIndex))
+        assertEquals(WidgetModuleType.NOTES, page1.tiles[2].effectiveModuleTypeForPage(page1.activePageIndex))
+
+        val page2 = GridLayoutReducer.cycleWidgetPage(page1, delta = 1)
+        assertEquals(2, page2.activePageIndex)
+        assertEquals(1, page2.lastPageDirection)
+        assertEquals(WidgetModuleType.CLOCK, page2.tiles[0].effectiveModuleTypeForPage(page2.activePageIndex))
+        // 2-card stack clamps at index 1 instead of wrapping early
+        assertEquals(WidgetModuleType.CALENDAR, page2.tiles[1].effectiveModuleTypeForPage(page2.activePageIndex))
+        assertEquals(WidgetModuleType.TELEMETRY, page2.tiles[2].effectiveModuleTypeForPage(page2.activePageIndex))
+
+        val wrappedForward = GridLayoutReducer.cycleWidgetPage(page2, delta = 1)
+        assertEquals(0, wrappedForward.activePageIndex)
+        assertEquals(1, wrappedForward.lastPageDirection)
+
+        val wrappedBack = GridLayoutReducer.cycleWidgetPage(wrappedForward, delta = -1)
+        assertEquals(2, wrappedBack.activePageIndex)
+        assertEquals(-1, wrappedBack.lastPageDirection)
+    }
+
+    @Test
+    fun tileSizeClassClassifiesCompactStandardTallAndNarrowMediumWide() {
+        val compactNarrow = TileSizeClass.fromDimensions(widthDp = 120f, heightDp = 71f)
+        assertEquals(TileHeightTier.COMPACT, compactNarrow.heightTier)
+        assertEquals(TileWidthTier.NARROW, compactNarrow.widthTier)
+
+        val standardMedium = TileSizeClass.fromDimensions(widthDp = 200f, heightDp = 100f)
+        assertEquals(TileHeightTier.STANDARD, standardMedium.heightTier)
+        assertEquals(TileWidthTier.MEDIUM, standardMedium.widthTier)
+
+        val tallWide = TileSizeClass.fromDimensions(widthDp = 300f, heightDp = 140f)
+        assertEquals(TileHeightTier.TALL, tallWide.heightTier)
+        assertEquals(TileWidthTier.WIDE, tallWide.widthTier)
+    }
+
     private object NoOpWidgetConfigDao : WidgetConfigDao {
         override fun observeAll(): Flow<List<WidgetConfigEntity>> = flowOf(emptyList())
         override suspend fun getAll(): List<WidgetConfigEntity> = emptyList()
         override suspend fun getById(appWidgetId: Int): WidgetConfigEntity? = null
+        override fun observeById(appWidgetId: Int): Flow<WidgetConfigEntity?> = flowOf(null)
         override suspend fun upsert(entity: WidgetConfigEntity) = Unit
         override suspend fun upsertAll(entities: List<WidgetConfigEntity>) = Unit
         override suspend fun deleteById(appWidgetId: Int) = Unit

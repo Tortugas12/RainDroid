@@ -2,6 +2,28 @@
 
 All notable changes to **RainDroid** will be documented in this file.
 
+## [2.1.0] - 2026-12-07 (`rev_05`)
+### Fixed (Root-Cause Engineering Fixes)
+- **Instant Reactive Glance Widget Updates (`RainDroidGlanceWidget`, `Daos`, `WidgetConfigRepository`, `WidgetSyncCoordinator`, `WidgetReceivers`, `RainNotificationListenerService`)**:
+  - Moved Room `WidgetConfigDao.observeById(appWidgetId)` and live folder/note/telemetry/preference observation *inside* `provideContent` so layout saves, page flips, and permission grants appear immediately instead of freezing for Glance's ~45-second session window.
+  - Added dedicated per-receiver `RainDroidGlanceWidget` subclasses (`FullDeckGlanceWidget`, `ModularGridGlanceWidget`, `SmartFolderGlanceWidget`, `CommandPillGlanceWidget`) and resolved active IDs across all 4 receivers via `AppWidgetManager.getAppWidgetIds(...)` with per-widget `Mutex` serialization in `WidgetSyncCoordinator`.
+  - Removed the unnecessary 10-second `progressTicker` from `RainNotificationListenerService` that kept active Glance sessions pinned indefinitely during audio playback.
+  - Awaited `widgetSyncCoordinator.refreshWidgetNow(...)` inside `WidgetCanvasActivity.performSave()` and triggered immediate widget refresh when `READ_CALENDAR` is granted inside `CalendarDetailPanel`.
+- **App Version Increment (`app/build.gradle.kts`)**:
+  - Bumped `versionCode = 5` and `versionName = "2.1.0"` so Android performs an in-place Update instead of forcing a reinstall.
+
+### Changed & Added
+- **Single Global Bottom Page Switcher & Directional `ViewFlipper` Wipe (`GridCanvasSpec`, `GridLayoutReducer`, `RainDroidGlanceWidget`, `CycleWidgetPageActionCallback`, `res/anim/rd_slide_*.xml`, `res/layout/glance_stacked_flipper_*.xml`)**:
+  - Replaced cramped per-card corner/inline arrows with one full-width `[ < ]  • •  [ > ]` bottom pager dock (auto-hidden when no cards are stacked) with `44×34 dp` arrow targets.
+  - Non-stacked cards stay anchored while stacked slots transition with directional `ViewFlipper` slides; shorter stacks clamp cleanly on higher pages and `<` / `>` wrap around.
+- **Responsive Slot-Aware Cards (`TileSizeClass`)**:
+  - Passed exact computed `(slotWidthDp, slotHeightDp)` to every Glance tile so cards adapt smoothly across `Compact` / `Standard` / `Tall` × `Narrow` / `Medium` / `Wide` launcher resizes while strictly preserving per-card Data toggles (e.g., Weather `showForecast`).
+- **Theme-Aware Frosted-Glass Polish & Option A Quick Dock (`WidgetTileChrome`, `WidgetBitmapMemory`, `FolderGlanceTile`, `MediaGlanceTile`, `CalendarGlanceTile`, `NotificationsGlanceTile`, `InteractiveGridCanvas`)**:
+  - Added dynamic 1dp translucent glass rim borders (`borderArgb`) to every non-frameless card and bottom pager dock, plus a soft accent glow halo on circular Battery/Telemetry ring gauges.
+  - Upgraded `QuickDockCardStyle.LAUNCHER_STRIP` to Option A (direct-launch app icon strip above a full-width horizontal **`Open Dock`** button with tinted folder badge and chevron, dropping `"+N more"` clutter, with automatic single-row fallback in compact slots).
+  - Added an inline circular accent **Play/Pause** button to `MediaGlanceTile`, consistent icon-badged empty/permission states on Calendar and Notifications, and tap-to-detail parity on Focus Timer and Webhook tiles.
+- **Unified Popup Shell Cohesion (`RainPopupShell`, `MediaHubPopupActivity`, `CardDetailPopupActivity`, `DeckPopupActivity`, `CommandPaletteActivity`)**:
+  - Extracted a shared `RainPopupShell` composable unifying scrim opacity (`0.36f`), corner radius (`24.dp`), hairline border, tinted header icon badge, and circular close button across all 4 floating popups.
 ## [2.0.0] - 2026-12-01 (`rev_02`)
 ### Fixed (Root-Cause Engineering Fixes)
 - **Media Engine Lifecycle & Global Observer (`RainDroidApplication`, `MediaHubPopupActivity`, `RainNotificationListenerService`)**:

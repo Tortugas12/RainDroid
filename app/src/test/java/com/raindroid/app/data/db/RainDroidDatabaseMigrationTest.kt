@@ -31,4 +31,15 @@ class RainDroidDatabaseMigrationTest {
         assertTrue(sql.contains("`triggerType` TEXT NOT NULL"))
         assertTrue(sql.contains("PRIMARY KEY(`profileId`)"))
     }
+
+    @Test
+    fun migration3To4AddsGridSlotToDeckFolderItemsNonDestructively() {
+        val migration = RainDroidDatabase.MIGRATION_3_4
+        assertEquals(3, migration.startVersion)
+        assertEquals(4, migration.endVersion)
+
+        val sql = RainDroidDatabase.MIGRATION_3_4_SQL
+        assertTrue(sql.contains("ALTER TABLE `deck_folder_items`"))
+        assertTrue(sql.contains("ADD COLUMN `gridSlot` INTEGER NOT NULL DEFAULT -1"))
+    }
 }

@@ -59,6 +59,8 @@ import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.core.design.SurfaceStyle
 import com.raindroid.app.core.design.ThemeTokens
 import com.raindroid.app.core.design.toComposeFontFamily
+import com.raindroid.app.data.db.ChecklistItem
+import com.raindroid.app.data.db.DeckFolderItemEntity
 import com.raindroid.app.data.db.PinnedNoteEntity
 import com.raindroid.app.data.db.SmartFolderEntity
 import com.raindroid.app.data.prefs.AppPreferencesSnapshot
@@ -75,14 +77,19 @@ import com.raindroid.app.widget.GridRectDp
 import com.raindroid.app.widget.GridTileSpec
 import com.raindroid.app.widget.TileConfigCodec
 import com.raindroid.app.widget.WidgetModuleType
+import kotlinx.serialization.json.Json
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+private val previewJson = Json { ignoreUnknownKeys = true }
 
 enum class SimulatedWallpaper(
     val label: String,
@@ -105,6 +112,7 @@ data class CanvasLivePreviewData(
     val notifications: List<NotificationSummaryItem>,
     val notes: List<PinnedNoteEntity>,
     val folders: List<SmartFolderEntity>,
+    val folderItems: List<DeckFolderItemEntity> = emptyList(),
 )
 
 private enum class ResizeEdge { RIGHT, BOTTOM, LEFT, BOTTOM_RIGHT }
@@ -659,21 +667,60 @@ private fun LiveTilePreviewContent(
             }
             WidgetModuleType.WEATHER -> {
                 val w = liveData.weather
-                Text(
-                    text = w?.currentTempFormatted(liveData.preferences.weatherUseCelsius) ?: "--",
-                    color = onSurface,
-                    fontFamily = family,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = (20f * scale).sp,
-                )
-                Text(
-                    text = w?.conditionLabel ?: liveData.preferences.weatherLocationLabel,
-                    color = muted,
-                    fontFamily = family,
-                    fontSize = (10f * scale).sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                val weatherIcon = if (w != null) {
+                    RainDroidIcons.forWmoWeatherCode(w.weatherCode, w.isDay)
+                } else {
+                    RainDroidIcons.WeatherPartly
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (appearance.showIcons) {
+                        Icon(
+                            painter = painterResource(weatherIcon),
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = w?.currentTempFormatted(liveData.preferences.weatherUseCelsius) ?: "--",
+                            color = onSurface,
+                            fontFamily = family,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (18f * scale).sp,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = w?.conditionLabel ?: liveData.preferences.weatherLocationLabel,
+                            color = muted,
+                            fontFamily = family,
+                            fontSize = (10f * scale).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (tile.rowSpan >= 1 && w != null && w.daily.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        w.daily.take(3).forEach { day ->
+                            val shortDay = runCatching {
+                                LocalDate.parse(day.dateIso).format(DateTimeFormatter.ofPattern("EEE", locale))
+                            }.getOrDefault(day.dateIso.takeLast(2))
+                            val high = w.formatTemp(day.maxTempC, liveData.preferences.weatherUseCelsius)
+                                .removeSuffix("°C").removeSuffix("°F")
+                            val low = w.formatTemp(day.minTempC, liveData.preferences.weatherUseCelsius)
+                                .removeSuffix("°C").removeSuffix("°F")
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(text = shortDay, color = muted, fontFamily = family, fontSize = 8.sp, maxLines = 1)
+                                Text(text = "$high/$low", color = onSurface, fontFamily = family, fontSize = 8.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
             }
             WidgetModuleType.TELEMETRY -> {
                 val t = liveData.telemetry
@@ -731,34 +778,106 @@ private fun LiveTilePreviewContent(
             }
             WidgetModuleType.MEDIA -> {
                 val track = liveData.mediaTrack
-                Text(
-                    text = track.title.ifBlank { "Ready to Play" },
-                    color = onSurface,
-                    fontFamily = family,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = (12f * scale).sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${track.artist.ifBlank { track.source.displayName }} · ${if (track.isPlaying) "Playing" else "Paused"}",
-                    color = muted,
-                    fontFamily = family,
-                    fontSize = (10f * scale).sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                val statusLabel = if (track.isPlaying) "Playing" else "Paused"
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = accent.copy(alpha = 0.20f),
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(RainDroidIcons.Play),
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title.ifBlank { "Ready to Play" },
+                            color = onSurface,
+                            fontFamily = family,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = (12f * scale).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = track.artist.ifBlank { track.source.displayName },
+                            color = muted,
+                            fontFamily = family,
+                            fontSize = (10f * scale).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = accent.copy(alpha = 0.18f),
+                        ) {
+                            Text(
+                                text = "${track.source.displayName.take(12)} · $statusLabel",
+                                color = accent,
+                                fontFamily = family,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
             }
             WidgetModuleType.CALENDAR -> {
                 val ev = liveData.calendarEvents.firstOrNull()
-                Text(
-                    text = ev?.title ?: "Clear schedule ahead",
-                    color = onSurface,
-                    fontFamily = family,
-                    fontSize = (11f * scale).sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (ev == null) {
+                    Text(
+                        text = "Clear schedule ahead",
+                        color = muted,
+                        fontFamily = family,
+                        fontSize = (11f * scale).sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    val timeFmt = DateTimeFormatter.ofPattern(
+                        if (liveData.preferences.use24HourClock) "HH:mm" else "h:mm a",
+                        locale,
+                    )
+                    val timeLabel = if (ev.allDay) {
+                        "ALL DAY"
+                    } else {
+                        Instant.ofEpochMilli(ev.startEpochMs).atZone(ZoneId.systemDefault()).format(timeFmt)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = timeLabel,
+                            color = accent,
+                            fontFamily = family,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (10f * scale).sp,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = ev.title,
+                            color = onSurface,
+                            fontFamily = family,
+                            fontSize = (11f * scale).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
             WidgetModuleType.NOTIFICATIONS -> {
                 val n = liveData.notifications.firstOrNull()
@@ -766,10 +885,21 @@ private fun LiveTilePreviewContent(
                     text = n?.title ?: "All caught up",
                     color = onSurface,
                     fontFamily = family,
+                    fontWeight = FontWeight.Medium,
                     fontSize = (11f * scale).sp,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (n != null && n.preview.isNotBlank()) {
+                    Text(
+                        text = n.preview,
+                        color = muted,
+                        fontFamily = family,
+                        fontSize = (10f * scale).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             WidgetModuleType.NOTES -> {
                 val note = liveData.notes.firstOrNull { it.isPinned } ?: liveData.notes.firstOrNull()
@@ -777,10 +907,39 @@ private fun LiveTilePreviewContent(
                     text = note?.title ?: "Pinned Notes",
                     color = onSurface,
                     fontFamily = family,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = (11f * scale).sp,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val checklist = remember(note?.checklistJson) {
+                    note?.checklistJson?.let { raw ->
+                        runCatching { previewJson.decodeFromString<List<ChecklistItem>>(raw) }.getOrNull()
+                    }.orEmpty()
+                }
+                checklist.take(2).forEach { chk ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                if (chk.checked) RainDroidIcons.CheckboxOn else RainDroidIcons.CheckboxOff,
+                            ),
+                            contentDescription = null,
+                            tint = if (chk.checked) accent else muted,
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Text(
+                            text = chk.text,
+                            color = if (chk.checked) muted else onSurface,
+                            fontFamily = family,
+                            fontSize = (10f * scale).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
             WidgetModuleType.COUNTDOWN -> {
                 val cfg = TileConfigCodec.decodeCountdown(tile.customConfigJson)
@@ -813,27 +972,88 @@ private fun LiveTilePreviewContent(
             WidgetModuleType.SMART_FOLDER -> {
                 val folder = tile.folderId?.let { id -> liveData.folders.firstOrNull { it.folderId == id } }
                     ?: liveData.folders.firstOrNull()
-                Text(
-                    text = folder?.name ?: "Smart Folder",
-                    color = onSurface,
-                    fontFamily = family,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = (12f * scale).sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                val folderTint = Color(ColorMath.parseHex(folder?.tintHex ?: "#38BDF8"))
+                val itemCount = if (folder != null) {
+                    liveData.folderItems.count { it.folderId == folder.folderId }
+                } else {
+                    0
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (appearance.showIcons) {
+                        Icon(
+                            painter = painterResource(RainDroidIcons.byKey(folder?.iconName)),
+                            contentDescription = null,
+                            tint = folderTint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = folder?.name ?: "Smart Folder",
+                            color = onSurface,
+                            fontFamily = family,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = (12f * scale).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "$itemCount items",
+                            color = muted,
+                            fontFamily = family,
+                            fontSize = (10f * scale).sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
             WidgetModuleType.QUICK_DOCK -> {
-                val folder = tile.folderId?.let { id -> liveData.folders.firstOrNull { it.folderId == id } }
+                val dockCfg = TileConfigCodec.decodeQuickDock(tile.customConfigJson)
+                val folder = (dockCfg.folderId ?: tile.folderId)?.let { id -> liveData.folders.firstOrNull { it.folderId == id } }
                     ?: liveData.folders.firstOrNull()
+                val dockItems = if (folder != null) {
+                    liveData.folderItems.filter { it.folderId == folder.folderId }.take(4)
+                } else {
+                    emptyList()
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    repeat(4) {
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(accent.copy(alpha = 0.22f)),
-                        )
+                    if (dockItems.isNotEmpty()) {
+                        dockItems.forEach { item ->
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(onSurface.copy(alpha = 0.10f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = item.label.take(1).uppercase(locale),
+                                    color = accent,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                )
+                            }
+                        }
+                    } else {
+                        repeat(4) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(accent.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(RainDroidIcons.Shortcut),
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+                        }
                     }
                     Text(
                         text = folder?.name ?: "Dock",

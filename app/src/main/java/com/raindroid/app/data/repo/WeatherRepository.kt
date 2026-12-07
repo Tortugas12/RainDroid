@@ -309,7 +309,7 @@ class WeatherRepository(
                 "?latitude=$latitude&longitude=$longitude" +
                 "&current=temperature_2m,weather_code,is_day" +
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
-                "&forecast_days=3&timezone=auto"
+                "&forecast_days=5&timezone=auto"
         }
 
         fun wmoConditionLabel(code: Int): String = when (code) {

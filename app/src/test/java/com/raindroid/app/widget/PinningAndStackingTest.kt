@@ -16,24 +16,67 @@ import com.raindroid.app.data.db.StylePresetDao
 import com.raindroid.app.data.db.StylePresetEntity
 import com.raindroid.app.data.db.WidgetConfigDao
 import com.raindroid.app.data.db.WidgetConfigEntity
+import com.raindroid.app.ui.canvas.CanvasDraftCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Verifies rev_02 Pinning fidelity, CardStyleOverride.showHeader = false default,
- * Stacked Multi-Page Widget Slot wrap-around, and Smart Deck trigger evaluation.
+ * Verifies rev_02/rev_03 Pinning fidelity, CardStyleOverride.showHeader = false & showSettingsGear = false defaults,
+ * CanvasDraftCodec rotation/dirty state, Stacked Multi-Page Widget Slot wrap-around, and Smart Deck triggers.
  */
 class PinningAndStackingTest {
 
     @Test
-    fun cardStyleOverrideShowHeaderDefaultsToFalse() {
+    fun cardStyleOverrideShowHeaderAndSettingsGearDefaultToFalse() {
         assertFalse(CardStyleOverride().showHeader)
         BuiltInSkinPacks.all.forEach { pack ->
             assertFalse("Skin pack ${pack.id} defaultCardOverride should keep showHeader=false", pack.defaultCardOverride.showHeader)
         }
+        val entity = WidgetConfigEntity(
+            appWidgetId = 1,
+            displayName = "Default",
+            canvasSpecJson = "{}",
+            themeTokensJson = "{}",
+            updatedAtEpochMs = 0L,
+        )
+        assertFalse(entity.showSettingsGear)
+
+        val repo = WidgetConfigRepository(NoOpWidgetConfigDao, NoOpStylePresetDao, NoOpSavedDesignDao)
+        WidgetArchetype.entries.forEach { archetype ->
+            assertFalse(
+                "Archetype $archetype should default showSettingsGear=false",
+                repo.buildDefaultConfig(10, archetype).showSettingsGear,
+            )
+        }
+    }
+
+    @Test
+    fun canvasDraftCodecRoundTripsAndDetectsUnsavedChangesIgnoringTimestamp() {
+        val repo = WidgetConfigRepository(NoOpWidgetConfigDao, NoOpStylePresetDao, NoOpSavedDesignDao)
+        val initial = repo.instantiateFromTemplate(
+            appWidgetId = -1,
+            template = BuiltInWidgetTemplates.obsidianHud,
+            defaultFolderId = "fld_1",
+        )
+        val initialJson = CanvasDraftCodec.encode(initial)
+        val decoded = CanvasDraftCodec.decode(initialJson)
+        assertNotNull(decoded)
+        assertEquals(initial.displayName, decoded!!.displayName)
+        assertEquals(initial.canvasSpec, decoded.canvasSpec)
+        assertEquals(initial.themeTokens, decoded.themeTokens)
+
+        // Changing updatedAtEpochMs alone does NOT mark the draft dirty
+        val timestampOnly = initial.copy(updatedAtEpochMs = initial.updatedAtEpochMs + 99_999L)
+        assertFalse(CanvasDraftCodec.isDirty(initialJson, CanvasDraftCodec.encode(timestampOnly)))
+
+        // Changing displayName, tiles, or theme tokens DOES mark dirty
+        val renamed = initial.copy(displayName = "Edited HUD")
+        assertTrue(CanvasDraftCodec.isDirty(initialJson, CanvasDraftCodec.encode(renamed)))
     }
 
     @Test
@@ -77,11 +120,13 @@ class PinningAndStackingTest {
         assertEquals(3, instantiated.canvasSpec.tiles.size)
         assertEquals(WidgetModuleType.WEBHOOK, instantiated.canvasSpec.tiles[0].moduleType)
         assertEquals("fld_default", instantiated.canvasSpec.tiles[2].folderId)
+        assertFalse(instantiated.showSettingsGear)
 
         // Also verify built-in template preservation
         val builtIn = repo.instantiateFromTemplate(99, BuiltInWidgetTemplates.cyberSystemMonitor)
         assertEquals(BuiltInWidgetTemplates.cyberSystemMonitor.canvasSpec, builtIn.canvasSpec)
         assertEquals(BuiltInWidgetTemplates.cyberSystemMonitor.themeTokens, builtIn.themeTokens)
+        assertFalse(builtIn.showSettingsGear)
     }
 
     @Test

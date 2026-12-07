@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceModifier
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.layout.Row
@@ -17,7 +18,9 @@ import androidx.glance.text.TextStyle
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.data.repo.CalendarEventItem
-import com.raindroid.app.widget.OpenCalendarAppActionCallback
+import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
+import com.raindroid.app.widget.WidgetActionKeys
+import com.raindroid.app.widget.WidgetModuleType
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -29,6 +32,8 @@ fun CalendarGlanceTile(
     events: List<CalendarEventItem>,
     hasPermission: Boolean,
     use24Hour: Boolean,
+    appWidgetId: Int,
+    tileId: String,
     locale: Locale = Locale.US,
     modifier: GlanceModifier = GlanceModifier,
 ) {
@@ -39,9 +44,15 @@ fun CalendarGlanceTile(
         appearance = appearance,
         defaultTitle = "Calendar",
         iconRes = RainDroidIcons.Calendar,
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(actionRunCallback<OpenCalendarAppActionCallback>()),
+        modifier = modifier.clickable(
+            actionRunCallback<OpenCardDetailPopupActionCallback>(
+                actionParametersOf(
+                    WidgetActionKeys.MODULE_TYPE to WidgetModuleType.CALENDAR.name,
+                    WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+                    WidgetActionKeys.TILE_ID to tileId,
+                ),
+            ),
+        ),
     ) {
         if (!hasPermission) {
             Text(

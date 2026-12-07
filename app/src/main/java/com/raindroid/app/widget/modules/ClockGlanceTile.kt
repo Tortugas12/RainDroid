@@ -1,67 +1,60 @@
 package com.raindroid.app.widget.modules
 
+import android.util.TypedValue
+import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceModifier
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxWidth
-import androidx.glance.layout.height
-import androidx.glance.text.FontWeight
-import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
+import com.raindroid.app.BuildConfig
+import com.raindroid.app.R
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
-import com.raindroid.app.widget.OpenClockAppActionCallback
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
+import com.raindroid.app.widget.WidgetActionKeys
+import com.raindroid.app.widget.WidgetModuleType
 
 @Composable
 fun ClockGlanceTile(
     appearance: ResolvedCardAppearance,
     use24Hour: Boolean,
     clockStyle: String,
-    locale: Locale = Locale.US,
-    now: LocalDateTime = LocalDateTime.now(),
+    appWidgetId: Int,
+    tileId: String,
+    packageName: String = BuildConfig.APPLICATION_ID,
     modifier: GlanceModifier = GlanceModifier,
 ) {
-    val timePattern = if (use24Hour) "HH:mm" else "h:mm"
-    val timeText = now.format(DateTimeFormatter.ofPattern(timePattern, locale))
-    val amPm = if (use24Hour) "" else now.format(DateTimeFormatter.ofPattern("a", locale))
-    val datePattern = if (clockStyle == "EDITORIAL_TRACKED") "EEE  ·  MMM d" else "EEE, MMM d"
-    val dateText = now.format(DateTimeFormatter.ofPattern(datePattern, locale)).uppercase(locale)
+    val timeFormat = if (use24Hour) "HH:mm" else "h:mm a"
+    val dateFormat = if (clockStyle == "EDITORIAL_TRACKED") "EEE  ·  MMM d" else "EEE, MMM d"
+
+    val remoteViews = RemoteViews(packageName, R.layout.glance_digital_clock).apply {
+        setCharSequence(R.id.glance_clock_time, "setFormat12Hour", timeFormat)
+        setCharSequence(R.id.glance_clock_time, "setFormat24Hour", timeFormat)
+        setTextColor(R.id.glance_clock_time, appearance.onSurfaceArgb)
+        setTextViewTextSize(R.id.glance_clock_time, TypedValue.COMPLEX_UNIT_SP, 26f * appearance.textScale.multiplier)
+
+        setCharSequence(R.id.glance_clock_date, "setFormat12Hour", dateFormat)
+        setCharSequence(R.id.glance_clock_date, "setFormat24Hour", dateFormat)
+        setTextColor(R.id.glance_clock_date, appearance.mutedTextArgb)
+        setTextViewTextSize(R.id.glance_clock_date, TypedValue.COMPLEX_UNIT_SP, 11f * appearance.textScale.multiplier)
+    }
 
     RainGlanceTileContainer(
         appearance = appearance,
         defaultTitle = "Clock",
         iconRes = RainDroidIcons.Clock,
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(actionRunCallback<OpenClockAppActionCallback>()),
+        modifier = modifier.clickable(
+            actionRunCallback<OpenCardDetailPopupActionCallback>(
+                actionParametersOf(
+                    WidgetActionKeys.MODULE_TYPE to WidgetModuleType.CLOCK.name,
+                    WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+                    WidgetActionKeys.TILE_ID to tileId,
+                ),
+            ),
+        ),
     ) {
-        Text(
-            text = if (amPm.isNotEmpty()) "$timeText $amPm" else timeText,
-            maxLines = 1,
-            style = TextStyle(
-                color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                fontSize = (28f * appearance.textScale.multiplier).sp,
-                fontWeight = if (clockStyle == "EDITORIAL_TRACKED") FontWeight.Normal else FontWeight.Bold,
-                fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-            ),
-        )
-        Spacer(modifier = GlanceModifier.height(2.dp))
-        Text(
-            text = dateText,
-            maxLines = 1,
-            style = TextStyle(
-                color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                fontSize = (11f * appearance.textScale.multiplier).sp,
-                fontWeight = FontWeight.Medium,
-                fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-            ),
-        )
+        AndroidRemoteViews(remoteViews = remoteViews)
     }
 }

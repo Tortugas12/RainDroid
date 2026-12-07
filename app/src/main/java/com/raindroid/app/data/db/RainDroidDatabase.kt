@@ -18,7 +18,7 @@ import androidx.sqlite.execSQL
         SavedWidgetDesignEntity::class,
         SmartDeckProfileEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class RainDroidDatabase : RoomDatabase() {
@@ -60,6 +60,9 @@ abstract class RainDroidDatabase : RoomDatabase() {
                 "`updatedAtEpochMs` INTEGER NOT NULL, " +
                 "PRIMARY KEY(`profileId`))"
 
+        const val MIGRATION_3_4_SQL =
+            "ALTER TABLE `deck_folder_items` ADD COLUMN `gridSlot` INTEGER NOT NULL DEFAULT -1"
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override suspend fun migrate(connection: SQLiteConnection) {
                 connection.execSQL(MIGRATION_1_2_SQL)
@@ -72,12 +75,18 @@ abstract class RainDroidDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(MIGRATION_3_4_SQL)
+            }
+        }
+
         fun create(context: Context): RainDroidDatabase {
             return Room.databaseBuilder<RainDroidDatabase>(
                 context = context.applicationContext,
                 name = DB_NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
         }
     }

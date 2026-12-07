@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
+import androidx.glance.testing.unit.hasContentDescription
 import androidx.glance.testing.unit.hasText
 import com.raindroid.app.core.design.BuiltInSkinPacks
 import com.raindroid.app.core.design.CardStyleOverride
@@ -86,6 +87,7 @@ class RainDroidGlanceWidgetTest {
         canvasSpec: GridCanvasSpec,
         meterStyle: MeterStyle = MeterStyle.LINEAR_BAR,
         syncRevision: Long = 1L,
+        showSettingsGear: Boolean = false,
     ): WidgetRenderSnapshot {
         val pack = when (surfaceStyle) {
             SurfaceStyle.FRAMELESS -> BuiltInSkinPacks.obsidianHud
@@ -100,7 +102,7 @@ class RainDroidGlanceWidgetTest {
                 themeTokens = pack.themeTokens.copy(meterStyle = meterStyle),
                 containerSurfaceStyle = surfaceStyle,
                 profileId = "default",
-                showSettingsGear = true,
+                showSettingsGear = showSettingsGear,
                 updatedAtEpochMs = 1_700_000_000L,
             ),
             preferences = AppPreferencesSnapshot(weatherUseCelsius = true),
@@ -144,8 +146,48 @@ class RainDroidGlanceWidgetTest {
             RainDroidWidgetBody(snapshot = snapshot, expandedFolderId = null)
         }
         onNode(hasText("Neon Rain")).assertExists()
+        onNode(hasText("Synthwave Collective")).assertExists()
+        onNode(hasText("Spotify · Playing")).assertExists()
+        onNode(hasContentDescription("Pause")).assertDoesNotExist()
+        onNode(hasContentDescription("Next")).assertDoesNotExist()
+        onNode(hasContentDescription("Customize widget")).assertDoesNotExist()
         onNode(hasText("Partly Cloudy")).assertExists()
         onNode(hasText("BAT 82%")).assertExists()
+    }
+
+    @Test
+    fun rendersSiblingTwoColumnSlotsAndStackedModulesWithTextClock() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(360.dp, 320.dp))
+        val canvas = GridCanvasSpec(
+            columnsPhone = 4,
+            tiles = listOf(
+                GridTileSpec("c_clk", WidgetModuleType.CLOCK, 0, 0, 2, 1),
+                GridTileSpec("c_wth", WidgetModuleType.WEATHER, 2, 0, 2, 1),
+                GridTileSpec(
+                    id = "c_med",
+                    moduleType = WidgetModuleType.MEDIA,
+                    col = 0,
+                    row = 1,
+                    colSpan = 2,
+                    rowSpan = 1,
+                    stackedModules = listOf(WidgetModuleType.MEDIA, WidgetModuleType.NOTES),
+                ),
+                GridTileSpec("c_cal", WidgetModuleType.CALENDAR, 2, 1, 2, 1),
+            ),
+        )
+        val snapshot = buildSnapshot(
+            archetype = WidgetArchetype.FULL_DECK,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = canvas,
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = snapshot, expandedFolderId = null)
+        }
+        onNode(hasText("Partly Cloudy")).assertExists()
+        onNode(hasText("Neon Rain")).assertExists()
+        onNode(hasText("Spotify · Playing")).assertExists()
+        onNode(hasText("Clear schedule ahead")).assertExists()
+        onNode(hasContentDescription("Pause")).assertDoesNotExist()
     }
 
     @Test
@@ -298,8 +340,9 @@ class RainDroidGlanceWidgetTest {
             OpenCommandPaletteActionCallback::class.java,
             OpenClockAppActionCallback::class.java,
             OpenCalendarAppActionCallback::class.java,
+            OpenCardDetailPopupActionCallback::class.java,
         )
-        assertEquals(16, callbacks.size)
+        assertEquals(17, callbacks.size)
         callbacks.forEach { clazz ->
             val instance = clazz.getDeclaredConstructor().newInstance()
             assertNotNull("Zero-arg constructor failed for ${clazz.simpleName}", instance)

@@ -66,6 +66,7 @@ import com.raindroid.app.core.ui.RainEmptyState
 import com.raindroid.app.data.db.DeckFolderItemEntity
 import com.raindroid.app.data.db.DeckItemType
 import com.raindroid.app.data.db.SmartFolderEntity
+import com.raindroid.app.data.repo.FolderGridLayoutReducer
 import com.raindroid.app.di.AppContainer
 import com.raindroid.app.ui.MainActivity
 import com.raindroid.app.widget.WidgetModuleType
@@ -258,8 +259,8 @@ private fun DeckPopupOverlay(
                     )
                 } else {
                     if (appItems.isNotEmpty()) {
-                        val cols = (folder?.popupMaxColumns ?: 4).coerceIn(3, 5)
-                        val rows = appItems.chunked(cols)
+                        val cols = (folder?.popupMaxColumns ?: 4).coerceIn(2, 5)
+                        val rows = FolderGridLayoutReducer.buildGrid(appItems, cols).chunked(cols)
                         rows.forEachIndexed { idx, row ->
                             if (idx > 0) Spacer(modifier = Modifier.height(8.dp))
                             Row(
@@ -267,29 +268,30 @@ private fun DeckPopupOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 row.forEach { entry ->
-                                    PopupLaunchTile(
-                                        entry = entry,
-                                        tint = folderTint,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            when (entry.itemType) {
-                                                DeckItemType.APP.name -> {
-                                                    container.appLauncherRepository.decodeAppPayload(entry.payloadJson)?.let {
-                                                        container.appLauncherRepository.launchApp(it.packageName, it.activityName)
+                                    if (entry == null) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    } else {
+                                        PopupLaunchTile(
+                                            entry = entry,
+                                            tint = folderTint,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                when (entry.itemType) {
+                                                    DeckItemType.APP.name -> {
+                                                        container.appLauncherRepository.decodeAppPayload(entry.payloadJson)?.let {
+                                                            container.appLauncherRepository.launchApp(it.packageName, it.activityName)
+                                                        }
+                                                    }
+                                                    DeckItemType.SHORTCUT.name -> {
+                                                        container.appLauncherRepository.decodeShortcutPayload(entry.payloadJson)?.let {
+                                                            container.appLauncherRepository.launchShortcut(it.uriOrIntent)
+                                                        }
                                                     }
                                                 }
-                                                DeckItemType.SHORTCUT.name -> {
-                                                    container.appLauncherRepository.decodeShortcutPayload(entry.payloadJson)?.let {
-                                                        container.appLauncherRepository.launchShortcut(it.uriOrIntent)
-                                                    }
-                                                }
-                                            }
-                                            onDismiss()
-                                        },
-                                    )
-                                }
-                                repeat(cols - row.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
+                                                onDismiss()
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }

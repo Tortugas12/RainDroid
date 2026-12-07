@@ -64,6 +64,85 @@ object FolderOrderReducer {
     }
 }
 
+object FolderGridLayoutReducer {
+    /**
+     * Places folder items onto a sparse 2D grid of width [columns] where null represents an empty space.
+     * Items with gridSlot >= 0 occupy their exact slot (if free); legacy items (gridSlot < 0) fill first free slots.
+     */
+    fun buildGrid(
+        items: List<DeckFolderItemEntity>,
+        columns: Int,
+        minRows: Int = 1,
+    ): List<DeckFolderItemEntity?> {
+        val safeCols = columns.coerceIn(2, 5)
+        if (items.isEmpty()) return List(minRows.coerceAtLeast(1) * safeCols) { null }
+        val maxExplicit = items.maxOf { it.gridSlot }.coerceAtLeast(0)
+        val slots = MutableList<DeckFolderItemEntity?>(maxOf(minRows * safeCols, maxExplicit + 1)) { null }
+
+        val unassigned = mutableListOf<DeckFolderItemEntity>()
+        items.sortedBy { it.sortOrder }.forEach { item ->
+            if (item.gridSlot >= 0) {
+                while (slots.size <= item.gridSlot) slots.add(null)
+                if (slots[item.gridSlot] == null) {
+                    slots[item.gridSlot] = item
+                } else {
+                    unassigned.add(item)
+                }
+            } else {
+                unassigned.add(item)
+            }
+        }
+        unassigned.forEach { item ->
+            val freeIdx = slots.indexOfFirst { it == null }
+            if (freeIdx >= 0) {
+                slots[freeIdx] = item
+            } else {
+                slots.add(item)
+            }
+        }
+        while (slots.size % safeCols != 0 || slots.size < minRows * safeCols) {
+            slots.add(null)
+        }
+        return slots
+    }
+
+    /**
+     * Moves [itemId] to [targetSlot]. If [targetSlot] is occupied, swaps the two items;
+     * if empty, moves [itemId] there and leaves its previous slot empty.
+     */
+    fun moveItemToSlot(
+        items: List<DeckFolderItemEntity>,
+        itemId: String,
+        targetSlot: Int,
+        columns: Int,
+    ): List<DeckFolderItemEntity> {
+        if (targetSlot < 0) return items
+        val grid = buildGrid(items, columns).toMutableList()
+        while (grid.size <= targetSlot) grid.add(null)
+        val sourceSlot = grid.indexOfFirst { it?.itemId == itemId }
+        if (sourceSlot < 0 || sourceSlot == targetSlot) return items
+
+        val moving = grid[sourceSlot]!!
+        val displaced = grid[targetSlot]
+        grid[targetSlot] = moving.copy(gridSlot = targetSlot, sortOrder = targetSlot)
+        grid[sourceSlot] = displaced?.copy(gridSlot = sourceSlot, sortOrder = sourceSlot)
+
+        return grid.mapIndexedNotNull { idx, entity ->
+            entity?.copy(gridSlot = idx, sortOrder = idx)
+        }
+    }
+
+    fun compactGrid(items: List<DeckFolderItemEntity>): List<DeckFolderItemEntity> =
+        items.sortedWith(
+            compareBy<DeckFolderItemEntity>(
+                { if (it.gridSlot >= 0) it.gridSlot else Int.MAX_VALUE },
+                { it.sortOrder },
+            ),
+        ).mapIndexed { idx, entity ->
+            entity.copy(gridSlot = idx, sortOrder = idx)
+        }
+}
+
 class AppLauncherRepository(
     private val context: Context,
     private val smartFolderDao: SmartFolderDao,
@@ -255,6 +334,25 @@ class AppLauncherRepository(
         val target = smartFolderDao.getItemsForFolder(toFolderId)
         val (updatedSource, updatedTarget) = FolderOrderReducer.moveItemToFolder(source, target, itemId, toFolderId)
         smartFolderDao.upsertItems(updatedSource + updatedTarget)
+    }
+
+    suspend fun moveItemToGridSlot(folderId: String, itemId: String, targetSlot: Int, columns: Int) {
+        val current = smartFolderDao.getItemsForFolder(folderId)
+        val appItems = current.filter { it.itemType == DeckItemType.APP.name || it.itemType == DeckItemType.SHORTCUT.name }
+        val updated = FolderGridLayoutReducer.moveItemToSlot(
+            items = appItems,
+            itemId = itemId,
+            targetSlot = targetSlot,
+            columns = columns,
+        )
+        smartFolderDao.upsertItems(updated)
+    }
+
+    suspend fun compactFolderGrid(folderId: String) {
+        val current = smartFolderDao.getItemsForFolder(folderId)
+        val appItems = current.filter { it.itemType == DeckItemType.APP.name || it.itemType == DeckItemType.SHORTCUT.name }
+        val compacted = FolderGridLayoutReducer.compactGrid(appItems)
+        smartFolderDao.upsertItems(compacted)
     }
 
     suspend fun deleteItem(itemId: String) {

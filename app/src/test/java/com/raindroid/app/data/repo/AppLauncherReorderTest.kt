@@ -7,13 +7,14 @@ import org.junit.Test
 
 class AppLauncherReorderTest {
 
-    private fun item(id: String, folderId: String, order: Int) = DeckFolderItemEntity(
+    private fun item(id: String, folderId: String, order: Int, gridSlot: Int = -1) = DeckFolderItemEntity(
         itemId = id,
         folderId = folderId,
         itemType = DeckItemType.APP.name,
         sortOrder = order,
         label = id,
         payloadJson = "{}",
+        gridSlot = gridSlot,
     )
 
     @Test
@@ -35,5 +36,47 @@ class AppLauncherReorderTest {
         assertEquals(listOf("x", "a"), newTarget.map { it.itemId })
         assertEquals(listOf("f2", "f2"), newTarget.map { it.folderId })
         assertEquals(listOf(0, 1), newTarget.map { it.sortOrder })
+    }
+
+    @Test
+    fun sparseGridBuilderPreservesExplicitEmptySpacesAndPlacesLegacyItems() {
+        val items = listOf(
+            item("a", "f1", 0, gridSlot = 0),
+            item("b", "f1", 1, gridSlot = 3),
+            item("legacy", "f1", 2, gridSlot = -1),
+        )
+        val grid = FolderGridLayoutReducer.buildGrid(items, columns = 4)
+        assertEquals(4, grid.size)
+        assertEquals(listOf("a", "legacy", null, "b"), grid.map { it?.itemId })
+    }
+
+    @Test
+    fun sparseGridMoveToEmptySlotLeavesPreviousSlotEmptyAndSwapsOccupied() {
+        val initial = listOf(
+            item("a", "f1", 0, gridSlot = 0),
+            item("b", "f1", 1, gridSlot = 1),
+        )
+
+        // Move "a" from slot 0 to empty slot 5 (in 4-col grid -> 2 rows = 8 slots)
+        val movedToEmpty = FolderGridLayoutReducer.moveItemToSlot(initial, "a", targetSlot = 5, columns = 4)
+        val gridAfterMove = FolderGridLayoutReducer.buildGrid(movedToEmpty, columns = 4)
+        assertEquals(8, gridAfterMove.size)
+        assertEquals(
+            listOf(null, "b", null, null, null, "a", null, null),
+            gridAfterMove.map { it?.itemId },
+        )
+
+        // Swap "a" (slot 5) with occupied slot 1 ("b")
+        val swapped = FolderGridLayoutReducer.moveItemToSlot(movedToEmpty, "a", targetSlot = 1, columns = 4)
+        val gridAfterSwap = FolderGridLayoutReducer.buildGrid(swapped, columns = 4)
+        assertEquals(
+            listOf(null, "a", null, null, null, "b", null, null),
+            gridAfterSwap.map { it?.itemId },
+        )
+
+        // Compact removes leading/middle gaps
+        val compacted = FolderGridLayoutReducer.compactGrid(swapped)
+        assertEquals(listOf("a", "b"), compacted.map { it.itemId })
+        assertEquals(listOf(0, 1), compacted.map { it.gridSlot })
     }
 }

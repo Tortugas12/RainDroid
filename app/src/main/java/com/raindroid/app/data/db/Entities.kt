@@ -20,7 +20,7 @@ data class WidgetConfigEntity(
     val themeTokensJson: String,
     val containerSurfaceStyle: String = SurfaceStyle.FROSTED_GLASS.name,
     val profileId: String = "default",
-    val showSettingsGear: Boolean = true,
+    val showSettingsGear: Boolean = false,
     val updatedAtEpochMs: Long,
 )
 
@@ -97,6 +97,7 @@ data class DeckFolderItemEntity(
     val sortOrder: Int = 0,
     val label: String,
     val payloadJson: String,
+    val gridSlot: Int = -1,
 )
 
 @Serializable

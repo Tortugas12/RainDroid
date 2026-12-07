@@ -44,6 +44,7 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import com.raindroid.app.BuildConfig
 import com.raindroid.app.R
 import com.raindroid.app.RainDroidApplication
 import com.raindroid.app.core.design.BuiltInSkinPacks
@@ -102,6 +103,7 @@ data class WidgetRenderSnapshot(
     val bitmaps: WidgetHoistedBitmaps,
     val locale: Locale = Locale.US,
     val syncRevision: Long = 0L,
+    val packageName: String = BuildConfig.APPLICATION_ID,
 )
 
 /**
@@ -318,6 +320,7 @@ class RainDroidGlanceWidget(
             telemetry = telemetry,
             bitmaps = baseHoisted,
             locale = context.resources.configuration.locales[0] ?: Locale.US,
+            packageName = context.packageName,
         )
 
         provideContent {
@@ -540,12 +543,16 @@ private fun RenderGlanceTile(
                 appearance = appearance,
                 use24Hour = snapshot.preferences.use24HourClock,
                 clockStyle = snapshot.preferences.clockStyle,
-                locale = snapshot.locale,
+                appWidgetId = snapshot.config.appWidgetId,
+                tileId = tile.id,
+                packageName = snapshot.packageName,
                 modifier = mod,
             )
             WidgetModuleType.ANALOG_CLOCK -> AnalogClockGlanceTile(
                 appearance = appearance,
                 dialBitmap = snapshot.bitmaps.analogClockDial,
+                appWidgetId = snapshot.config.appWidgetId,
+                tileId = tile.id,
                 locale = snapshot.locale,
                 modifier = mod,
             )
@@ -554,6 +561,8 @@ private fun RenderGlanceTile(
                 snapshot = snapshot.weather,
                 useCelsius = snapshot.preferences.weatherUseCelsius,
                 lastError = snapshot.preferences.weatherLastError,
+                appWidgetId = snapshot.config.appWidgetId,
+                tileId = tile.id,
                 locale = snapshot.locale,
                 modifier = mod,
             )
@@ -562,6 +571,8 @@ private fun RenderGlanceTile(
                 events = snapshot.calendarEvents,
                 hasPermission = snapshot.hasCalendarPermission,
                 use24Hour = snapshot.preferences.use24HourClock,
+                appWidgetId = snapshot.config.appWidgetId,
+                tileId = tile.id,
                 locale = snapshot.locale,
                 modifier = mod,
             )
@@ -572,11 +583,7 @@ private fun RenderGlanceTile(
                     track = snapshot.mediaTrack,
                     artworkBitmap = snapshot.bitmaps.albumArt,
                     blurredBackdropBitmap = if (mediaCfg.showBlurredArtworkBackdrop) snapshot.bitmaps.blurredAlbumBackdrop else null,
-                    sleepTimer = snapshot.sleepTimer,
-                    enableShuffle = snapshot.preferences.enableMediaShuffle,
-                    enableLike = snapshot.preferences.enableMediaLike,
                     appWidgetId = snapshot.config.appWidgetId,
-                    isWideOrTall = tile.colSpan >= 3 || tile.rowSpan >= 2,
                     modifier = mod,
                 )
             }
@@ -584,6 +591,8 @@ private fun RenderGlanceTile(
                 appearance = appearance,
                 notifications = snapshot.notifications,
                 listenerConnected = snapshot.notificationListenerConnected,
+                appWidgetId = snapshot.config.appWidgetId,
+                tileId = tile.id,
                 modifier = mod,
             )
             WidgetModuleType.NOTES -> {
@@ -595,12 +604,16 @@ private fun RenderGlanceTile(
                 NotesGlanceTile(
                     appearance = appearance,
                     notes = filtered,
+                    appWidgetId = snapshot.config.appWidgetId,
+                    tileId = tile.id,
                     modifier = mod,
                 )
             }
             WidgetModuleType.COUNTDOWN -> CountdownGlanceTile(
                 appearance = appearance,
                 config = TileConfigCodec.decodeCountdown(tile.customConfigJson),
+                appWidgetId = snapshot.config.appWidgetId,
+                tileId = tile.id,
                 modifier = mod,
             )
             WidgetModuleType.FOCUS_TIMER -> FocusTimerGlanceTile(
@@ -638,17 +651,23 @@ private fun RenderGlanceTile(
                 batteryGaugeBitmap = snapshot.bitmaps.batteryGauge,
                 ramGaugeBitmap = snapshot.bitmaps.ramGauge,
                 storageGaugeBitmap = snapshot.bitmaps.storageGauge,
+                appWidgetId = snapshot.config.appWidgetId,
+                tileId = tile.id,
                 modifier = mod,
             )
             WidgetModuleType.BATTERY_DETAIL -> BatteryDetailGlanceTile(
                 appearance = appearance,
                 telemetry = snapshot.telemetry,
                 batteryRingBitmap = snapshot.bitmaps.batteryDetailRing,
+                appWidgetId = snapshot.config.appWidgetId,
+                tileId = tile.id,
                 modifier = mod,
             )
             WidgetModuleType.CUSTOM_BANNER -> CustomBannerGlanceTile(
                 appearance = appearance,
                 config = TileConfigCodec.decodeBanner(tile.customConfigJson),
+                appWidgetId = snapshot.config.appWidgetId,
+                tileId = tile.id,
                 modifier = mod,
             )
             WidgetModuleType.COMMAND_PILL -> CommandPillTile(

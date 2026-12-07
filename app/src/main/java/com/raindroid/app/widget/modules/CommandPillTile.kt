@@ -32,9 +32,7 @@ fun CommandPillTile(
         appearance = noHeaderAppearance,
         defaultTitle = "Command",
         iconRes = RainDroidIcons.Command,
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(actionRunCallback<OpenCommandPaletteActionCallback>()),
+        modifier = modifier.clickable(actionRunCallback<OpenCommandPaletteActionCallback>()),
     ) {
         Row(
             modifier = GlanceModifier.fillMaxWidth(),

@@ -1,6 +1,9 @@
 package com.raindroid.app.ui.studio
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,6 +22,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -27,21 +33,25 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +68,7 @@ import com.raindroid.app.data.db.DeckItemType
 import com.raindroid.app.data.db.FolderPresentationMode
 import com.raindroid.app.data.db.PinnedNoteEntity
 import com.raindroid.app.data.db.SmartFolderEntity
+import com.raindroid.app.data.repo.FolderGridLayoutReducer
 import com.raindroid.app.data.repo.InstalledAppInfo
 import com.raindroid.app.di.AppContainer
 import com.raindroid.app.ui.popup.DeckPopupActivity
@@ -83,6 +94,7 @@ fun FoldersVaultScreen(
 
     var createFolderOpen by remember { mutableStateOf(false) }
     var assignItemsFolder by remember { mutableStateOf<SmartFolderEntity?>(null) }
+    var arrangeGridFolder by remember { mutableStateOf<SmartFolderEntity?>(null) }
     var createNoteOpen by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf<PinnedNoteEntity?>(null) }
     var addShortcutFolderId by remember { mutableStateOf<String?>(null) }
@@ -276,6 +288,7 @@ fun FoldersVaultScreen(
                                 context.startActivity(DeckPopupActivity.createIntent(context, folder.folderId, -1))
                             },
                             onManageItems = { assignItemsFolder = folder },
+                            onArrangeGrid = { arrangeGridFolder = folder },
                             onToggleMode = {
                                 val nextMode = if (folder.presentationMode == FolderPresentationMode.POPUP_OVERLAY.name) {
                                     FolderPresentationMode.INLINE_EXPANSION.name
@@ -597,6 +610,35 @@ fun FoldersVaultScreen(
             },
         )
     }
+
+    arrangeGridFolder?.let { folder ->
+        val fItems = itemsByFolder[folder.folderId].orEmpty()
+        val appItems = fItems.filter {
+            it.itemType == DeckItemType.APP.name || it.itemType == DeckItemType.SHORTCUT.name
+        }
+        ArrangeFolderGridDialog(
+            folder = folder,
+            appItems = appItems,
+            onMoveToSlot = { itemId, targetSlot, cols ->
+                scope.launch {
+                    container.appLauncherRepository.moveItemToGridSlot(
+                        folderId = folder.folderId,
+                        itemId = itemId,
+                        targetSlot = targetSlot,
+                        columns = cols,
+                    )
+                    container.widgetSyncCoordinator.requestRefresh("folder_grid_arranged")
+                }
+            },
+            onCompact = {
+                scope.launch {
+                    container.appLauncherRepository.compactFolderGrid(folder.folderId)
+                    container.widgetSyncCoordinator.requestRefresh("folder_grid_compacted")
+                }
+            },
+            onDismiss = { arrangeGridFolder = null },
+        )
+    }
 }
 
 @Composable
@@ -606,6 +648,7 @@ private fun SmartFolderVaultCard(
     allFolders: List<SmartFolderEntity>,
     onPreviewPopup: () -> Unit,
     onManageItems: () -> Unit,
+    onArrangeGrid: () -> Unit,
     onToggleMode: () -> Unit,
     onMoveItemUp: (Int) -> Unit,
     onMoveItemDown: (Int) -> Unit,
@@ -656,6 +699,9 @@ private fun SmartFolderVaultCard(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onManageItems) {
                 Text(text = "Add Items")
+            }
+            OutlinedButton(onClick = onArrangeGrid) {
+                Text(text = "Arrange Grid")
             }
             Button(onClick = onPreviewPopup) {
                 Text(text = "Open Deck")
@@ -966,3 +1012,148 @@ private fun NoteEditorDialog(
         },
     )
 }
+
+@Composable
+private fun ArrangeFolderGridDialog(
+    folder: SmartFolderEntity,
+    appItems: List<DeckFolderItemEntity>,
+    onMoveToSlot: (itemId: String, targetSlot: Int, columns: Int) -> Unit,
+    onCompact: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val cols = folder.popupMaxColumns.coerceIn(2, 5)
+    val initialRows = remember(folder.folderId, appItems.size) {
+        maxOf(2, FolderGridLayoutReducer.buildGrid(appItems, cols).size / cols)
+    }
+    var minRows by remember(folder.folderId) { mutableIntStateOf(initialRows) }
+    var selectedItemId by remember(folder.folderId) { mutableStateOf<String?>(null) }
+
+    val gridSlots = remember(appItems, cols, minRows) {
+        FolderGridLayoutReducer.buildGrid(appItems, cols, minRows = minRows)
+    }
+    val tint = Color(ColorMath.parseHex(folder.tintHex))
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(text = "Arrange ${folder.name}")
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = if (selectedItemId == null) {
+                        "Tap an app to select it, then tap any empty space or app to move or swap."
+                    } else {
+                        "Tap any empty cell or another app to place the selected item."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                gridSlots.chunked(cols).forEachIndexed { rowIdx, row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        row.forEachIndexed { colIdx, entry ->
+                            val slotIndex = rowIdx * cols + colIdx
+                            val isSelected = entry != null && entry.itemId == selectedItemId
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = when {
+                                    isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                                    entry != null -> tint.copy(alpha = 0.12f)
+                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                },
+                                border = BorderStroke(
+                                    width = if (isSelected) 2.dp else 1.dp,
+                                    color = when {
+                                        isSelected -> MaterialTheme.colorScheme.primary
+                                        entry != null -> tint.copy(alpha = 0.45f)
+                                        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                    },
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(58.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        val currentSelected = selectedItemId
+                                        if (currentSelected == null) {
+                                            if (entry != null) {
+                                                selectedItemId = entry.itemId
+                                            }
+                                        } else if (entry?.itemId == currentSelected) {
+                                            selectedItemId = null
+                                        } else {
+                                            onMoveToSlot(currentSelected, slotIndex, cols)
+                                            selectedItemId = null
+                                        }
+                                    },
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (entry == null) {
+                                        Text(
+                                            text = if (selectedItemId != null) "Place" else "Empty",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = entry.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { minRows = (minRows + 1).coerceAtMost(8) },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(text = "+ Add Row")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            selectedItemId = null
+                            minRows = 2
+                            onCompact()
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(text = "Compact")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text(text = "Done")
+            }
+        },
+    )
+}
+

@@ -25,8 +25,10 @@ import androidx.glance.text.TextStyle
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.data.db.ChecklistItem
+import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
 import com.raindroid.app.widget.ToggleChecklistItemActionCallback
 import com.raindroid.app.widget.WidgetActionKeys
+import com.raindroid.app.widget.WidgetModuleType
 
 data class GlanceNoteDisplay(
     val id: String,
@@ -39,6 +41,8 @@ data class GlanceNoteDisplay(
 fun NotesGlanceTile(
     appearance: ResolvedCardAppearance,
     notes: List<GlanceNoteDisplay>,
+    appWidgetId: Int,
+    tileId: String,
     modifier: GlanceModifier = GlanceModifier,
 ) {
     val activeNote = notes.firstOrNull()
@@ -47,7 +51,15 @@ fun NotesGlanceTile(
         appearance = appearance,
         defaultTitle = activeNote?.title ?: "Pinned Notes",
         iconRes = RainDroidIcons.Note,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.clickable(
+            actionRunCallback<OpenCardDetailPopupActionCallback>(
+                actionParametersOf(
+                    WidgetActionKeys.MODULE_TYPE to WidgetModuleType.NOTES.name,
+                    WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+                    WidgetActionKeys.TILE_ID to tileId,
+                ),
+            ),
+        ),
     ) {
         if (activeNote == null) {
             Text(

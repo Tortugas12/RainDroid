@@ -1,6 +1,7 @@
 package com.raindroid.app.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
@@ -20,6 +21,7 @@ import com.raindroid.app.media.MediaTransportCommand
 import com.raindroid.app.media.RainNotificationListenerService
 import com.raindroid.app.ui.canvas.WidgetCanvasActivity
 import com.raindroid.app.ui.command.CommandPaletteActivity
+import com.raindroid.app.ui.popup.CardDetailPopupActivity
 import com.raindroid.app.ui.popup.DeckPopupActivity
 
 /**
@@ -38,6 +40,7 @@ object WidgetActionKeys {
     val FOCUS_ACTION = ActionParameters.Key<String>("focus_action")
     val APP_WIDGET_ID = ActionParameters.Key<Int>("app_widget_id")
     val TILE_ID = ActionParameters.Key<String>("tile_id")
+    val MODULE_TYPE = ActionParameters.Key<String>("module_type")
 }
 
 class LaunchAppActionCallback : ActionCallback {
@@ -299,17 +302,54 @@ class OpenCommandPaletteActionCallback : ActionCallback {
     }
 }
 
+class OpenCardDetailPopupActionCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val moduleName = parameters[WidgetActionKeys.MODULE_TYPE] ?: return
+        val tileId = parameters[WidgetActionKeys.TILE_ID].orEmpty()
+        val widgetId = parameters[WidgetActionKeys.APP_WIDGET_ID]
+            ?: runCatching { GlanceAppWidgetManager(context).getAppWidgetId(glanceId) }
+                .getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
+        context.startActivity(
+            CardDetailPopupActivity.createIntent(
+                context = context,
+                moduleTypeName = moduleName,
+                appWidgetId = widgetId,
+                tileId = tileId,
+            ),
+        )
+    }
+}
+
 class OpenClockAppActionCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val intent = Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }
+        val alarmIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launched = runCatching { context.startActivity(alarmIntent); true }.getOrDefault(false)
+        if (!launched) {
+            val candidates = listOf(
+                "com.google.android.deskclock",
+                "com.android.deskclock",
+                "com.sec.android.app.clockpackage",
+            )
+            for (pkg in candidates) {
+                val launch = context.packageManager.getLaunchIntentForPackage(pkg)
+                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (launch != null && runCatching { context.startActivity(launch); true }.getOrDefault(false)) {
+                    break
+                }
+            }
+        }
     }
 }
 
 class OpenCalendarAppActionCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val uri = CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()
-        val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }
+        val builder = CalendarContract.CONTENT_URI.buildUpon().appendPath("time")
+        ContentUris.appendId(builder, System.currentTimeMillis())
+        val intent = Intent(Intent.ACTION_VIEW, builder.build()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launched = runCatching { context.startActivity(intent); true }.getOrDefault(false)
+        if (!launched) {
+            (context.applicationContext as? RainDroidApplication)
+                ?.container?.appLauncherRepository?.launchApp("com.google.android.calendar")
+        }
     }
 }

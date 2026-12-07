@@ -8,7 +8,10 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.action.actionParametersOf
+import androidx.glance.action.clickable
 import androidx.glance.appwidget.LinearProgressIndicator
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -28,6 +31,9 @@ import com.raindroid.app.core.design.MeterStyle
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.data.repo.DeviceTelemetrySnapshot
+import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
+import com.raindroid.app.widget.WidgetActionKeys
+import com.raindroid.app.widget.WidgetModuleType
 
 @Composable
 fun TelemetryGlanceTile(
@@ -36,13 +42,23 @@ fun TelemetryGlanceTile(
     batteryGaugeBitmap: Bitmap?,
     ramGaugeBitmap: Bitmap?,
     storageGaugeBitmap: Bitmap?,
+    appWidgetId: Int,
+    tileId: String,
     modifier: GlanceModifier = GlanceModifier,
 ) {
     RainGlanceTileContainer(
         appearance = appearance,
         defaultTitle = "Telemetry · ${telemetry.networkLabel}",
         iconRes = RainDroidIcons.Ram,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.clickable(
+            actionRunCallback<OpenCardDetailPopupActionCallback>(
+                actionParametersOf(
+                    WidgetActionKeys.MODULE_TYPE to WidgetModuleType.TELEMETRY.name,
+                    WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+                    WidgetActionKeys.TILE_ID to tileId,
+                ),
+            ),
+        ),
     ) {
         when (appearance.meterStyle) {
             MeterStyle.CIRCULAR_GAUGE -> {

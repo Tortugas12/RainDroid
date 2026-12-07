@@ -49,6 +49,7 @@ data class DeckFolderItemBackupRecord(
     val sortOrder: Int,
     val label: String,
     val payloadJson: String,
+    val gridSlot: Int = -1,
 )
 
 @Serializable
@@ -156,6 +157,7 @@ object BackupSerializerV2 {
                     sortOrder = it.sortOrder,
                     label = it.label,
                     payloadJson = it.payloadJson,
+                    gridSlot = it.gridSlot,
                 )
             },
             pinnedNotes = pinnedNotes.map {
@@ -262,6 +264,7 @@ object BackupSerializerV2 {
                 sortOrder = it.sortOrder,
                 label = it.label,
                 payloadJson = it.payloadJson,
+                gridSlot = it.gridSlot,
             )
         }
 

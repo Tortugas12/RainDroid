@@ -21,12 +21,17 @@ abstract class BaseRainDroidWidgetReceiver(
     ) {
         val app = context.applicationContext as? RainDroidApplication
         if (app != null && appWidgetIds.isNotEmpty()) {
+            val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
-                appWidgetIds.forEach { id ->
-                    val applied = PinWidgetConfirmedReceiver.tryApplyPendingPinDesign(app, id)
-                    if (applied != null) {
-                        app.container.widgetSyncCoordinator.requestImmediateWidgetRefresh(id, "pin_fallback_on_update")
+                try {
+                    appWidgetIds.forEach { id ->
+                        val applied = PinWidgetConfirmedReceiver.tryApplyPendingPinDesign(app, id)
+                        if (applied != null) {
+                            app.container.widgetSyncCoordinator.requestImmediateWidgetRefresh(id, "pin_fallback_on_update")
+                        }
                     }
+                } finally {
+                    pendingResult.finish()
                 }
             }
         }

@@ -23,22 +23,24 @@ class WeatherRepositoryTest {
             "is_day": 1
           },
           "daily": {
-            "time": ["2026-12-01", "2026-12-02", "2026-12-03"],
-            "weather_code": [2, 61, 0],
-            "temperature_2m_max": [20.5, 16.0, 22.1],
-            "temperature_2m_min": [12.0, 10.2, 11.4]
+            "time": ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"],
+            "weather_code": [2, 61, 0, 3, 95],
+            "temperature_2m_max": [20.5, 16.0, 22.1, 18.0, 15.2],
+            "temperature_2m_min": [12.0, 10.2, 11.4, 9.8, 8.1]
           }
         }
     """.trimIndent()
 
     @Test
-    fun parsesCurrentAndThreeDayForecastAndServesFromCacheWithin30Min() = runTest {
+    fun parsesCurrentAndFiveDayForecastAndServesFromCacheWithin30Min() = runTest {
         var callCount = 0
+        var lastUrl = ""
         var nowMs = 100_000L
         val repo = WeatherRepository(
             preferencesRepository = null,
-            httpClient = FakeHttpClient {
+            httpClient = FakeHttpClient { url ->
                 callCount++
+                lastUrl = url
                 HttpResponseData(200, validPayload)
             },
             clockMs = { nowMs },
@@ -46,10 +48,12 @@ class WeatherRepositoryTest {
 
         val first = repo.getWeather("San Francisco, CA", 37.77, -122.41)
         assertTrue(first is WeatherResult.Success)
+        assertTrue(lastUrl.contains("forecast_days=5"))
         val snap = (first as WeatherResult.Success).snapshot
         assertEquals("Partly Cloudy", snap.conditionLabel)
-        assertEquals(3, snap.daily.size)
+        assertEquals(5, snap.daily.size)
         assertEquals("2026-12-02", snap.daily[1].dateIso)
+        assertEquals("2026-12-05", snap.daily[4].dateIso)
         assertEquals("18°C", snap.currentTempFormatted(useCelsius = true))
         assertEquals("65°F", snap.currentTempFormatted(useCelsius = false))
         assertEquals(1, callCount)

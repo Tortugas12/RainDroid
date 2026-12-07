@@ -43,6 +43,9 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.SHOW_ALARMS" />
+        </intent>
         <package android:name="com.spotify.music" />
         <package android:name="com.google.android.youtube" />
         <package android:name="com.google.android.apps.youtube.music" />
@@ -55,6 +58,9 @@
         <package android:name="in.krosbits.musicolet" />
         <package android:name="com.google.android.keep" />
         <package android:name="com.google.android.calendar" />
+        <package android:name="com.google.android.deskclock" />
+        <package android:name="com.android.deskclock" />
+        <package android:name="com.sec.android.app.clockpackage" />
     </queries>
 
     <application
@@ -110,6 +116,17 @@
         <!-- Floating Media Hub & Source Switcher Overlay -->
         <activity
             android:name=".ui.popup.MediaHubPopupActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:resizeableActivity="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.RainDroid.TranslucentOverlay" />
+
+        <!-- Unified Card Detail Popup Overlay -->
+        <activity
+            android:name=".ui.popup.CardDetailPopupActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"

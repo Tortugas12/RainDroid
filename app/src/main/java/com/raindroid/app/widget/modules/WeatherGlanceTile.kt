@@ -7,6 +7,9 @@ import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.action.actionParametersOf
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
@@ -21,6 +24,9 @@ import androidx.glance.text.TextStyle
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.data.repo.WeatherSnapshot
+import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
+import com.raindroid.app.widget.WidgetActionKeys
+import com.raindroid.app.widget.WidgetModuleType
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -31,6 +37,8 @@ fun WeatherGlanceTile(
     snapshot: WeatherSnapshot?,
     useCelsius: Boolean,
     lastError: String,
+    appWidgetId: Int,
+    tileId: String,
     locale: Locale = Locale.US,
     modifier: GlanceModifier = GlanceModifier,
 ) {
@@ -44,7 +52,15 @@ fun WeatherGlanceTile(
         appearance = appearance,
         defaultTitle = snapshot?.locationLabel ?: "Weather",
         iconRes = weatherIcon,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.clickable(
+            actionRunCallback<OpenCardDetailPopupActionCallback>(
+                actionParametersOf(
+                    WidgetActionKeys.MODULE_TYPE to WidgetModuleType.WEATHER.name,
+                    WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+                    WidgetActionKeys.TILE_ID to tileId,
+                ),
+            ),
+        ),
     ) {
         if (snapshot == null) {
             Text(

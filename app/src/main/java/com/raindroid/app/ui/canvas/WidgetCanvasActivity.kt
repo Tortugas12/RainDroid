@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
@@ -55,6 +56,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +75,7 @@ import com.raindroid.app.core.design.BuiltInWidgetTemplates
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.RainDroidTheme
 import com.raindroid.app.core.design.SurfaceStyle
+import com.raindroid.app.core.design.ThemeTokens
 import com.raindroid.app.core.design.WidgetDesignTemplate
 import com.raindroid.app.core.ui.RainCard
 import com.raindroid.app.core.ui.RainEmptyState
@@ -86,7 +89,57 @@ import com.raindroid.app.widget.GridTileSpec
 import com.raindroid.app.widget.WidgetArchetype
 import com.raindroid.app.widget.WidgetModuleType
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.util.UUID
+
+@Serializable
+private data class CanvasDraftSnapshot(
+    val appWidgetId: Int,
+    val displayName: String,
+    val archetype: WidgetArchetype,
+    val canvasSpec: GridCanvasSpec,
+    val themeTokens: ThemeTokens,
+    val containerSurfaceStyle: SurfaceStyle,
+    val profileId: String,
+    val showSettingsGear: Boolean,
+)
+
+internal object CanvasDraftCodec {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    fun encode(config: DecodedWidgetConfig): String = json.encodeToString(
+        CanvasDraftSnapshot(
+            appWidgetId = config.appWidgetId,
+            displayName = config.displayName,
+            archetype = config.archetype,
+            canvasSpec = config.canvasSpec,
+            themeTokens = config.themeTokens,
+            containerSurfaceStyle = config.containerSurfaceStyle,
+            profileId = config.profileId,
+            showSettingsGear = config.showSettingsGear,
+        ),
+    )
+
+    fun decode(raw: String): DecodedWidgetConfig? = runCatching {
+        val snap = json.decodeFromString<CanvasDraftSnapshot>(raw)
+        DecodedWidgetConfig(
+            appWidgetId = snap.appWidgetId,
+            displayName = snap.displayName,
+            archetype = snap.archetype,
+            canvasSpec = snap.canvasSpec,
+            themeTokens = snap.themeTokens,
+            containerSurfaceStyle = snap.containerSurfaceStyle,
+            profileId = snap.profileId,
+            showSettingsGear = snap.showSettingsGear,
+            updatedAtEpochMs = 0L,
+        )
+    }.getOrNull()
+
+    fun isDirty(initialJson: String?, currentJson: String?): Boolean =
+        initialJson != null && currentJson != null && initialJson != currentJson
+}
 
 /**
  * Play-Store-Grade Direct-Manipulation Visual Grid Canvas & Placement Picker Activity.
@@ -94,7 +147,7 @@ import java.util.UUID
  *   (My Saved Widgets | Pre-Made Templates | Start Blank) with 1-tap Use Widget or Customize.
  * - In Editor Mode, provides a clean 56dp Top Bar, full-bleed draggable/resizable canvas,
  *   contextual floating toolbar, pinned floating bottom dock, 15-card Visual Gallery Sheet,
- *   and compact 3-tab inspector.
+ *   compact 3-tab inspector, rotation-safe draft preservation, and unsaved-changes Back guard.
  */
 class WidgetCanvasActivity : ComponentActivity() {
 
@@ -112,11 +165,26 @@ class WidgetCanvasActivity : ComponentActivity() {
         val container = (application as RainDroidApplication).container
 
         setContent {
-            var draftConfig by remember { mutableStateOf<DecodedWidgetConfig?>(null) }
-            var editingDesignId by remember { mutableStateOf<String?>(null) }
-            var showPlacementPicker by remember { mutableStateOf(false) }
+            var initialConfigJson by rememberSaveable(appWidgetId, templateIdExtra) { mutableStateOf<String?>(null) }
+            var draftConfigJson by rememberSaveable(appWidgetId, templateIdExtra) { mutableStateOf<String?>(null) }
+            var editingDesignId by rememberSaveable(appWidgetId, templateIdExtra) { mutableStateOf<String?>(null) }
+            var showPlacementPicker by rememberSaveable(appWidgetId, templateIdExtra) { mutableStateOf(false) }
+
+            var draftConfig by remember {
+                mutableStateOf(draftConfigJson?.let { CanvasDraftCodec.decode(it) })
+            }
 
             LaunchedEffect(appWidgetId, templateIdExtra) {
+                val restoredJson = draftConfigJson
+                if (restoredJson != null) {
+                    if (draftConfig == null) {
+                        draftConfig = CanvasDraftCodec.decode(restoredJson)
+                    }
+                    if (draftConfig != null) {
+                        return@LaunchedEffect
+                    }
+                }
+
                 val existing = if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                     container.widgetConfigRepository.getExistingConfig(appWidgetId)
                 } else {
@@ -124,33 +192,38 @@ class WidgetCanvasActivity : ComponentActivity() {
                 }
                 val defaultFolderId = container.appLauncherRepository.getFolders().firstOrNull()?.folderId
 
-                if (templateIdExtra != null) {
+                val loaded: DecodedWidgetConfig = if (templateIdExtra != null) {
                     val savedEntity = container.widgetConfigRepository.getAllSavedDesignsRaw()
                         .firstOrNull { it.designId == templateIdExtra }
                     editingDesignId = savedEntity?.designId
                     val tpl = savedEntity?.let { container.widgetConfigRepository.decodeSavedDesign(it) }
                         ?: BuiltInWidgetTemplates.byId(templateIdExtra)
                         ?: BuiltInWidgetTemplates.obsidianHud
-                    draftConfig = container.widgetConfigRepository.instantiateFromTemplate(
+                    showPlacementPicker = false
+                    container.widgetConfigRepository.instantiateFromTemplate(
                         appWidgetId = appWidgetId,
                         template = tpl,
                         defaultFolderId = defaultFolderId,
                     )
-                    showPlacementPicker = false
                 } else if (existing != null) {
-                    draftConfig = existing
                     showPlacementPicker = false
+                    existing
                 } else {
                     val prefs = container.preferencesRepository.snapshot()
                     val pack = BuiltInSkinPacks.byId(prefs.activeSkinPackId) ?: BuiltInSkinPacks.frostedGlassDeck
-                    draftConfig = container.widgetConfigRepository.buildDefaultConfig(
+                    showPlacementPicker = !forceEditor
+                    container.widgetConfigRepository.buildDefaultConfig(
                         appWidgetId = appWidgetId,
                         archetype = WidgetArchetype.FULL_DECK,
                         skinPack = pack,
                         defaultFolderId = defaultFolderId,
                     )
-                    showPlacementPicker = !forceEditor
                 }
+
+                val encoded = CanvasDraftCodec.encode(loaded)
+                initialConfigJson = encoded
+                draftConfigJson = encoded
+                draftConfig = loaded
             }
 
             RainDroidTheme(tokens = draftConfig?.themeTokens) {
@@ -167,14 +240,21 @@ class WidgetCanvasActivity : ComponentActivity() {
                                 finish()
                             },
                             onCustomizeTemplate = { config ->
+                                val encoded = CanvasDraftCodec.encode(config)
+                                initialConfigJson = encoded
+                                draftConfigJson = encoded
                                 draftConfig = config
                                 showPlacementPicker = false
                             },
                             onStartBlank = {
-                                draftConfig = current.copy(
+                                val blank = current.copy(
                                     displayName = "Custom HUD",
                                     canvasSpec = GridCanvasSpec(columnsPhone = 4, columnsDesktop = 6, minRows = 3, tiles = emptyList()),
                                 )
+                                val encoded = CanvasDraftCodec.encode(blank)
+                                initialConfigJson = encoded
+                                draftConfigJson = encoded
+                                draftConfig = blank
                                 showPlacementPicker = false
                             },
                             onCancel = { finish() },
@@ -182,10 +262,17 @@ class WidgetCanvasActivity : ComponentActivity() {
                     } else {
                         DirectManipulationCanvasScreen(
                             config = current,
+                            initialConfigJson = initialConfigJson,
                             container = container,
                             editingDesignId = editingDesignId,
-                            onUpdateConfig = { draftConfig = it },
+                            onUpdateConfig = { updated ->
+                                draftConfig = updated
+                                draftConfigJson = CanvasDraftCodec.encode(updated)
+                            },
                             onSaveAndClose = { finalConfig ->
+                                val encoded = CanvasDraftCodec.encode(finalConfig)
+                                initialConfigJson = encoded
+                                draftConfigJson = encoded
                                 val resultIntent = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, finalConfig.appWidgetId)
                                 setResult(Activity.RESULT_OK, resultIntent)
                                 finish()
@@ -369,6 +456,7 @@ private fun WidgetPlacementPickerScreen(
 @Composable
 private fun DirectManipulationCanvasScreen(
     config: DecodedWidgetConfig,
+    initialConfigJson: String?,
     container: AppContainer,
     onUpdateConfig: (DecodedWidgetConfig) -> Unit,
     onSaveAndClose: (DecodedWidgetConfig) -> Unit,
@@ -381,6 +469,7 @@ private fun DirectManipulationCanvasScreen(
     val mediaTrack by container.mediaPlaybackController.state.collectAsState()
     val notes by container.notesRepository.notesFlow.collectAsState(initial = emptyList())
     val folders by container.appLauncherRepository.foldersFlow.collectAsState(initial = emptyList())
+    val allFolderItems by container.appLauncherRepository.allItemsFlow.collectAsState(initial = emptyList())
     val rawNotifs by container.notificationSummaryRepository.rawNotifications.collectAsState()
     var cachedWeather by remember { mutableStateOf<WeatherSnapshot?>(null) }
     val telemetry = remember { container.deviceTelemetryRepository.readSnapshot() }
@@ -396,8 +485,8 @@ private fun DirectManipulationCanvasScreen(
         cachedWeather = container.weatherRepository.loadCachedSnapshot()
     }
 
-    var selectedTileId by remember { mutableStateOf<String?>(null) }
-    var selectedWallpaperIdx by remember { mutableIntStateOf(0) }
+    var selectedTileId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedWallpaperIdx by rememberSaveable { mutableIntStateOf(0) }
     var renameDialogOpen by remember { mutableStateOf(false) }
     var cardGalleryOpen by remember { mutableStateOf(false) }
     var pendingCellTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -406,6 +495,39 @@ private fun DirectManipulationCanvasScreen(
     var skinSheetOpen by remember { mutableStateOf(false) }
     var customThemeDialogOpen by remember { mutableStateOf(false) }
     var gridDialogOpen by remember { mutableStateOf(false) }
+    var showUnsavedDialog by remember { mutableStateOf(false) }
+
+    val currentJson = remember(config) { CanvasDraftCodec.encode(config) }
+    val hasUnsavedChanges = CanvasDraftCodec.isDirty(initialConfigJson, currentJson)
+
+    suspend fun performSave() {
+        if (config.appWidgetId > 0) {
+            container.widgetConfigRepository.saveConfig(config)
+            container.widgetSyncCoordinator.requestImmediateWidgetRefresh(
+                appWidgetId = config.appWidgetId,
+                reason = "canvas_saved",
+            )
+            Toast.makeText(context, "Saved ${config.displayName}", Toast.LENGTH_SHORT).show()
+        } else {
+            container.widgetConfigRepository.saveWidgetDesign(
+                config = config,
+                designId = editingDesignId,
+            )
+            Toast.makeText(context, "Saved ${config.displayName} to My Custom Widgets", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun requestExit() {
+        if (hasUnsavedChanges) {
+            showUnsavedDialog = true
+        } else {
+            onClose()
+        }
+    }
+
+    BackHandler(enabled = hasUnsavedChanges && !inspectorSheetOpen && !skinSheetOpen && !cardGalleryOpen) {
+        showUnsavedDialog = true
+    }
 
     val selectedWallpaper = SimulatedWallpaper.entries[selectedWallpaperIdx % SimulatedWallpaper.entries.size]
     val liveData = CanvasLivePreviewData(
@@ -417,6 +539,7 @@ private fun DirectManipulationCanvasScreen(
         notifications = rawNotifs,
         notes = notes,
         folders = folders,
+        folderItems = allFolderItems,
     )
 
     Surface(
@@ -426,11 +549,12 @@ private fun DirectManipulationCanvasScreen(
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.key == Key.Escape) {
                     when {
+                        showUnsavedDialog -> showUnsavedDialog = false
                         inspectorSheetOpen -> inspectorSheetOpen = false
                         skinSheetOpen -> skinSheetOpen = false
                         cardGalleryOpen -> cardGalleryOpen = false
                         selectedTileId != null -> selectedTileId = null
-                        else -> onClose()
+                        else -> requestExit()
                     }
                     true
                 } else {
@@ -457,7 +581,7 @@ private fun DirectManipulationCanvasScreen(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = onClose) {
+                        IconButton(onClick = ::requestExit) {
                             Icon(
                                 painter = painterResource(RainDroidIcons.Back),
                                 contentDescription = "Close Canvas",
@@ -505,20 +629,7 @@ private fun DirectManipulationCanvasScreen(
                         Button(
                             onClick = {
                                 scope.launch {
-                                    if (config.appWidgetId > 0) {
-                                        container.widgetConfigRepository.saveConfig(config)
-                                        container.widgetSyncCoordinator.requestImmediateWidgetRefresh(
-                                            appWidgetId = config.appWidgetId,
-                                            reason = "canvas_saved",
-                                        )
-                                        Toast.makeText(context, "Saved ${config.displayName}", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        container.widgetConfigRepository.saveWidgetDesign(
-                                            config = config,
-                                            designId = editingDesignId,
-                                        )
-                                        Toast.makeText(context, "Saved ${config.displayName} to My Custom Widgets", Toast.LENGTH_SHORT).show()
-                                    }
+                                    performSave()
                                     onSaveAndClose(config)
                                 }
                             },
@@ -697,12 +808,36 @@ private fun DirectManipulationCanvasScreen(
                                 TextButton(
                                     onClick = {
                                         scope.launch {
-                                            container.widgetConfigRepository.saveWidgetDesign(config)
+                                            container.widgetConfigRepository.saveWidgetDesign(
+                                                config = config,
+                                                designId = editingDesignId,
+                                            )
                                             Toast.makeText(context, "Saved '${config.displayName}' to My Widgets", Toast.LENGTH_SHORT).show()
                                         }
                                     },
                                 ) {
-                                    Text(text = "Save to Library")
+                                    Text(text = "Save to Library", maxLines = 1)
+                                }
+                                if (config.appWidgetId <= 0) {
+                                    TextButton(
+                                        onClick = {
+                                            scope.launch {
+                                                val saved = container.widgetConfigRepository.saveWidgetDesign(
+                                                    config = config,
+                                                    designId = editingDesignId,
+                                                )
+                                                val feedback = com.raindroid.app.ui.studio.requestPinRainDroidWidget(
+                                                    context = context,
+                                                    archetype = config.archetype,
+                                                    designId = saved.designId,
+                                                )
+                                                Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                                                onSaveAndClose(config)
+                                            }
+                                        },
+                                    ) {
+                                        Text(text = "Save & Pin", maxLines = 1)
+                                    }
                                 }
                             }
                         }
@@ -996,6 +1131,44 @@ private fun DirectManipulationCanvasScreen(
                     },
                     confirmButton = {
                         Button(onClick = { gridDialogOpen = false }) { Text(text = "Done") }
+                    },
+                )
+            }
+
+            if (showUnsavedDialog) {
+                AlertDialog(
+                    onDismissRequest = { showUnsavedDialog = false },
+                    title = { Text(text = "Unsaved changes") },
+                    text = {
+                        Text(text = "Save your changes to '${config.displayName}' before leaving the Canvas Editor?")
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    performSave()
+                                    showUnsavedDialog = false
+                                    onSaveAndClose(config)
+                                }
+                            },
+                        ) {
+                            Text(text = "Save & Exit")
+                        }
+                    },
+                    dismissButton = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                onClick = {
+                                    showUnsavedDialog = false
+                                    onClose()
+                                },
+                            ) {
+                                Text(text = "Discard")
+                            }
+                            TextButton(onClick = { showUnsavedDialog = false }) {
+                                Text(text = "Cancel")
+                            }
+                        }
                     },
                 )
             }

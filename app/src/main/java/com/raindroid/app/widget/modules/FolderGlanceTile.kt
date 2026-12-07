@@ -80,7 +80,7 @@ fun FolderGlanceTile(
             appearance = appearance,
             defaultTitle = "Smart Folder",
             iconRes = RainDroidIcons.Folder,
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier,
         ) {
             Text(
                 text = "Create a Smart Folder in Vault",
@@ -114,9 +114,7 @@ fun FolderGlanceTile(
         appearance = appearance,
         defaultTitle = folder.name,
         iconRes = if (isExpanded) RainDroidIcons.FolderOpen else RainDroidIcons.byKey(folder.iconName),
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(triggerAction),
+        modifier = modifier.clickable(triggerAction),
     ) {
         Row(
             modifier = GlanceModifier.fillMaxWidth(),

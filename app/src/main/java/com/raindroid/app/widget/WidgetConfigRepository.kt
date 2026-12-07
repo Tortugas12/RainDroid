@@ -147,7 +147,7 @@ class WidgetConfigRepository(
             themeTokens = template.themeTokens.clamped(),
             containerSurfaceStyle = template.containerSurfaceStyle,
             profileId = "default",
-            showSettingsGear = template.archetype != WidgetArchetype.COMMAND_PILL,
+            showSettingsGear = false,
             updatedAtEpochMs = System.currentTimeMillis(),
         )
     }
@@ -252,7 +252,7 @@ class WidgetConfigRepository(
             themeTokens = skinPack.themeTokens,
             containerSurfaceStyle = skinPack.containerSurfaceStyle,
             profileId = "default",
-            showSettingsGear = archetype != WidgetArchetype.COMMAND_PILL,
+            showSettingsGear = false,
             updatedAtEpochMs = System.currentTimeMillis(),
         )
     }

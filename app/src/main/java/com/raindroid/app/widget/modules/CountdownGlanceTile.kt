@@ -4,8 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceModifier
+import androidx.glance.action.actionParametersOf
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.height
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
@@ -13,6 +15,9 @@ import androidx.glance.text.TextStyle
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.widget.CountdownTileConfig
+import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
+import com.raindroid.app.widget.WidgetActionKeys
+import com.raindroid.app.widget.WidgetModuleType
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -20,6 +25,8 @@ import java.time.temporal.ChronoUnit
 fun CountdownGlanceTile(
     appearance: ResolvedCardAppearance,
     config: CountdownTileConfig,
+    appWidgetId: Int,
+    tileId: String,
     today: LocalDate = LocalDate.now(),
     modifier: GlanceModifier = GlanceModifier,
 ) {
@@ -35,7 +42,15 @@ fun CountdownGlanceTile(
         appearance = appearance,
         defaultTitle = config.eventTitle.ifBlank { "Countdown" },
         iconRes = RainDroidIcons.Calendar,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.clickable(
+            actionRunCallback<OpenCardDetailPopupActionCallback>(
+                actionParametersOf(
+                    WidgetActionKeys.MODULE_TYPE to WidgetModuleType.COUNTDOWN.name,
+                    WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+                    WidgetActionKeys.TILE_ID to tileId,
+                ),
+            ),
+        ),
     ) {
         Text(
             text = headline,

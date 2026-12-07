@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<ViewFlipper xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/stacked_flipper"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:autoStart="false"
-    android:inAnimation="@anim/rd_slide_in_left"
-    android:outAnimation="@anim/rd_slide_out_right" />

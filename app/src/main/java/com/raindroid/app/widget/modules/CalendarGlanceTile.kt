@@ -9,7 +9,6 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.action.actionParametersOf
-import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
@@ -53,36 +52,38 @@ fun CalendarGlanceTile(
 ) {
     val timeFmt = DateTimeFormatter.ofPattern(if (use24Hour) "HH:mm" else "h:mm a", locale)
     val dayFmt = DateTimeFormatter.ofPattern("MMM d", locale)
+    val openCalendarAction = actionRunCallback<OpenCardDetailPopupActionCallback>(
+        actionParametersOf(
+            WidgetActionKeys.MODULE_TYPE to WidgetModuleType.CALENDAR.name,
+            WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+            WidgetActionKeys.TILE_ID to tileId,
+        ),
+    )
 
     RainGlanceTileContainer(
         appearance = appearance,
         defaultTitle = "Calendar",
         iconRes = RainDroidIcons.Calendar,
-        verticalAlignment = Alignment.Top,
-        modifier = modifier.clickable(
-            actionRunCallback<OpenCardDetailPopupActionCallback>(
-                actionParametersOf(
-                    WidgetActionKeys.MODULE_TYPE to WidgetModuleType.CALENDAR.name,
-                    WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
-                    WidgetActionKeys.TILE_ID to tileId,
-                ),
-            ),
-        ),
+        verticalAlignment = if (hasPermission && events.isNotEmpty()) Alignment.Top else Alignment.CenterVertically,
+        modifier = modifier,
+        onClick = openCalendarAction,
     ) {
         if (!hasPermission) {
-            CalendarStatusRow(
+            CalendarStatusBlock(
                 appearance = appearance,
                 title = "Grant Calendar access",
                 hint = if (sizeClass.isCompactHeight) null else "Tap to enable",
+                sizeClass = sizeClass,
             )
             return@RainGlanceTileContainer
         }
 
         if (events.isEmpty()) {
-            CalendarStatusRow(
+            CalendarStatusBlock(
                 appearance = appearance,
                 title = "Clear schedule ahead",
                 hint = null,
+                sizeClass = sizeClass,
             )
             return@RainGlanceTileContainer
         }
@@ -128,34 +129,23 @@ fun CalendarGlanceTile(
 }
 
 @Composable
-private fun CalendarStatusRow(
+private fun CalendarStatusBlock(
     appearance: ResolvedCardAppearance,
     title: String,
     hint: String?,
+    sizeClass: TileSizeClass,
 ) {
-    Row(
-        modifier = GlanceModifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = GlanceModifier
-                .size(26.dp)
-                .cornerRadius(8.dp)
-                .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.18f))),
-            contentAlignment = Alignment.Center,
+    if (sizeClass.isCompactHeight) {
+        Row(
+            modifier = GlanceModifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Image(
-                provider = ImageProvider(RainDroidIcons.Calendar),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
-                modifier = GlanceModifier.size(15.dp),
-            )
-        }
-        Spacer(modifier = GlanceModifier.width(8.dp))
-        Column(modifier = GlanceModifier.defaultWeight()) {
+            CalendarAccentBadge(appearance = appearance, boxSizeDp = 24, iconSizeDp = 14)
+            Spacer(modifier = GlanceModifier.width(8.dp))
             Text(
                 text = title,
                 maxLines = 1,
+                modifier = GlanceModifier.defaultWeight(),
                 style = TextStyle(
                     color = appearance.onSurfaceArgb.toGlanceColorProvider(),
                     fontSize = (12f * appearance.textScale.multiplier).sp,
@@ -163,17 +153,56 @@ private fun CalendarStatusRow(
                     fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                 ),
             )
-            if (hint != null) {
-                Text(
-                    text = hint,
-                    maxLines = 1,
-                    style = TextStyle(
-                        color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                        fontSize = (10f * appearance.textScale.multiplier).sp,
-                        fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                    ),
-                )
-            }
         }
+        return
+    }
+
+    Column(modifier = GlanceModifier.fillMaxWidth()) {
+        CalendarAccentBadge(appearance = appearance, boxSizeDp = 26, iconSizeDp = 15)
+        Spacer(modifier = GlanceModifier.height(6.dp))
+        Text(
+            text = title,
+            maxLines = 2,
+            style = TextStyle(
+                color = appearance.onSurfaceArgb.toGlanceColorProvider(),
+                fontSize = (13f * appearance.textScale.multiplier).sp,
+                fontWeight = FontWeight.Medium,
+                fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+            ),
+        )
+        if (hint != null) {
+            Spacer(modifier = GlanceModifier.height(2.dp))
+            Text(
+                text = hint,
+                maxLines = 1,
+                style = TextStyle(
+                    color = appearance.mutedTextArgb.toGlanceColorProvider(),
+                    fontSize = (10.5f * appearance.textScale.multiplier).sp,
+                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CalendarAccentBadge(
+    appearance: ResolvedCardAppearance,
+    boxSizeDp: Int,
+    iconSizeDp: Int,
+) {
+    Box(
+        modifier = GlanceModifier
+            .size(boxSizeDp.dp)
+            .cornerRadius(8.dp)
+            .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.18f))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            provider = ImageProvider(RainDroidIcons.Calendar),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
+            modifier = GlanceModifier.size(iconSizeDp.dp),
+        )
     }
 }

@@ -11,13 +11,13 @@ import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 class WidgetSyncCoordinator(
@@ -27,7 +27,8 @@ class WidgetSyncCoordinator(
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val revisionCounter = AtomicLong(1L)
     private val widgetMutexes = ConcurrentHashMap<Int, Mutex>()
-    private var pendingJob: Job? = null
+    private val refreshRunning = AtomicBoolean(false)
+    private val refreshDirty = AtomicBoolean(false)
 
     private data class ResolvedWidgetTarget(
         val appWidgetId: Int,
@@ -35,10 +36,30 @@ class WidgetSyncCoordinator(
         val widget: RainDroidGlanceWidget,
     )
 
-    fun requestRefresh(reason: String, debounceMs: Long = 160L) {
-        pendingJob?.cancel()
-        pendingJob = appScope.launch {
-            if (debounceMs > 0L) delay(debounceMs)
+    fun requestRefresh(reason: String, debounceMs: Long = 120L) {
+        refreshDirty.set(true)
+        if (!refreshRunning.compareAndSet(false, true)) return
+        appScope.launch {
+            try {
+                while (refreshDirty.getAndSet(false)) {
+                    if (debounceMs > 0L) delay(debounceMs)
+                    refreshAllWidgetsNow(reason)
+                }
+            } finally {
+                refreshRunning.set(false)
+                if (refreshDirty.get()) {
+                    requestRefresh(reason, debounceMs = 0L)
+                }
+            }
+        }
+    }
+
+    suspend fun refreshGlanceWidgetNow(glanceId: GlanceId, reason: String) {
+        val appWidgetId = runCatching { GlanceAppWidgetManager(context).getAppWidgetId(glanceId) }
+            .getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
+        if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            refreshWidgetNow(appWidgetId, reason)
+        } else {
             refreshAllWidgetsNow(reason)
         }
     }

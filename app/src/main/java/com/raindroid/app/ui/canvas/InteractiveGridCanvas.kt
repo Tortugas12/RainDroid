@@ -1072,7 +1072,7 @@ private fun LiveTilePreviewContent(
                 }
                 val showLauncherStrip = dockCfg.cardStyle == QuickDockCardStyle.LAUNCHER_STRIP &&
                     launchableItems.isNotEmpty() &&
-                    slotHeightDp >= 128f
+                    slotHeightDp >= com.raindroid.app.widget.TileSizeClass.COMPACT_HEIGHT_MAX_DP
                 if (!showLauncherStrip) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

@@ -36,6 +36,7 @@ import com.raindroid.app.media.MediaTrackState
 import com.raindroid.app.media.MediaTransportCommand
 import com.raindroid.app.widget.MediaTransportActionCallback
 import com.raindroid.app.widget.OpenMediaHubActionCallback
+import com.raindroid.app.widget.TileHeightTier
 import com.raindroid.app.widget.TileSizeClass
 import com.raindroid.app.widget.WidgetActionKeys
 
@@ -59,6 +60,26 @@ fun MediaGlanceTile(
     val sourcePillText = "${track.source.displayName.take(12)} · $statusText"
     val hasBackdrop = blurredBackdropBitmap != null && !blurredBackdropBitmap.isRecycled
 
+    val artSize = when (sizeClass.heightTier) {
+        TileHeightTier.COMPACT -> 34.dp
+        TileHeightTier.STANDARD -> 48.dp
+        TileHeightTier.TALL -> 54.dp
+    }
+    val titleSp = when (sizeClass.heightTier) {
+        TileHeightTier.COMPACT -> 13f
+        TileHeightTier.STANDARD -> 14.5f
+        TileHeightTier.TALL -> 16f
+    } * appearance.textScale.multiplier
+    val artistSp = (if (sizeClass.isTallHeight) 12f else 11f) * appearance.textScale.multiplier
+    val btnSize = if (sizeClass.isCompactHeight) 32.dp else 42.dp
+    val cornerR = if (sizeClass.isCompactHeight) 16.dp else 21.dp
+    val btnIconSize = if (sizeClass.isCompactHeight) 16.dp else 20.dp
+    val btnInk = if (androidx.core.graphics.ColorUtils.calculateLuminance(appearance.accentArgb) > 0.45) {
+        0xFF0F172A.toInt()
+    } else {
+        0xFFF8FAFC.toInt()
+    }
+
     val contentBlock: @Composable (GlanceModifier) -> Unit = { containerMod ->
         RainGlanceTileContainer(
             appearance = if (hasBackdrop) {
@@ -80,21 +101,20 @@ fun MediaGlanceTile(
                         .clickable(openMediaHubAction),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val artSize = if (sizeClass.isCompactHeight) 34.dp else 42.dp
                     if (artworkBitmap != null && !artworkBitmap.isRecycled) {
                         Image(
                             provider = ImageProvider(artworkBitmap),
                             contentDescription = track.album.ifBlank { track.title },
                             modifier = GlanceModifier
                                 .size(artSize)
-                                .cornerRadius(10.dp),
+                                .cornerRadius(11.dp),
                         )
-                        Spacer(modifier = GlanceModifier.width(8.dp))
+                        Spacer(modifier = GlanceModifier.width(10.dp))
                     } else if (appearance.showIcons) {
                         Box(
                             modifier = GlanceModifier
-                                .size(if (sizeClass.isCompactHeight) 32.dp else 36.dp)
-                                .cornerRadius(10.dp)
+                                .size(if (sizeClass.isCompactHeight) 32.dp else 40.dp)
+                                .cornerRadius(11.dp)
                                 .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.18f))),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -105,7 +125,7 @@ fun MediaGlanceTile(
                                 modifier = GlanceModifier.size(18.dp),
                             )
                         }
-                        Spacer(modifier = GlanceModifier.width(8.dp))
+                        Spacer(modifier = GlanceModifier.width(10.dp))
                     }
 
                     Column(modifier = GlanceModifier.defaultWeight()) {
@@ -114,7 +134,7 @@ fun MediaGlanceTile(
                             maxLines = 1,
                             style = TextStyle(
                                 color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                                fontSize = (13f * appearance.textScale.multiplier).sp,
+                                fontSize = titleSp.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                             ),
@@ -125,7 +145,7 @@ fun MediaGlanceTile(
                                 maxLines = 1,
                                 style = TextStyle(
                                     color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                                    fontSize = (11f * appearance.textScale.multiplier).sp,
+                                    fontSize = artistSp.sp,
                                     fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                                 ),
                             )
@@ -134,9 +154,9 @@ fun MediaGlanceTile(
                                 text = sourcePillText,
                                 maxLines = 1,
                                 modifier = GlanceModifier
-                                    .cornerRadius(8.dp)
-                                    .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.20f)))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    .cornerRadius(9.dp)
+                                    .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.24f)))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
                                 style = TextStyle(
                                     color = appearance.accentArgb.toGlanceColorProvider(),
                                     fontSize = 10.sp,
@@ -148,14 +168,7 @@ fun MediaGlanceTile(
                     }
                 }
 
-                Spacer(modifier = GlanceModifier.width(8.dp))
-                val btnSize = if (sizeClass.isCompactHeight) 32.dp else 38.dp
-                val cornerR = if (sizeClass.isCompactHeight) 16.dp else 19.dp
-                val btnInk = if (androidx.core.graphics.ColorUtils.calculateLuminance(appearance.accentArgb) > 0.45) {
-                    0xFF0F172A.toInt()
-                } else {
-                    0xFFF8FAFC.toInt()
-                }
+                Spacer(modifier = GlanceModifier.width(10.dp))
                 Box(
                     modifier = GlanceModifier
                         .size(btnSize)
@@ -168,7 +181,7 @@ fun MediaGlanceTile(
                         provider = ImageProvider(if (track.isPlaying) RainDroidIcons.Pause else RainDroidIcons.Play),
                         contentDescription = if (track.isPlaying) "Pause" else "Play",
                         colorFilter = ColorFilter.tint(btnInk.toGlanceColorProvider()),
-                        modifier = GlanceModifier.size(if (sizeClass.isCompactHeight) 16.dp else 18.dp),
+                        modifier = GlanceModifier.size(btnIconSize),
                     )
                 }
             }

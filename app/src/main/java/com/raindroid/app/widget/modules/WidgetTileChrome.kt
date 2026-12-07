@@ -9,6 +9,8 @@ import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.action.Action
+import androidx.glance.action.clickable
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -60,16 +62,33 @@ fun RainGlanceTileContainer(
     defaultTitle: String,
     @DrawableRes iconRes: Int,
     modifier: GlanceModifier = GlanceModifier,
+    onClick: Action? = null,
     verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val pad = appearance.density.paddingDp.dp
     val radius = appearance.cornerRadiusDp.dp
     val isFrameless = appearance.surfaceStyle == SurfaceStyle.FRAMELESS
+    val hasBorder = appearance.borderWidthDp > 0f && appearance.borderArgb != 0
 
     if (isFrameless) {
+        val colMod = if (onClick != null) modifier.clickable(onClick).padding(pad) else modifier.padding(pad)
         Column(
-            modifier = modifier.padding(pad),
+            modifier = colMod,
+            horizontalAlignment = appearance.horizontalAlignment.toGlanceHorizontalAlignment(),
+            verticalAlignment = verticalAlignment,
+        ) {
+            TileHeaderIfEnabled(appearance, defaultTitle, iconRes)
+            content()
+        }
+    } else if (!hasBorder) {
+        val surfaceMod = if (onClick != null) {
+            modifier.cornerRadius(radius).background(Color(appearance.backgroundArgb)).clickable(onClick).padding(pad)
+        } else {
+            modifier.cornerRadius(radius).background(Color(appearance.backgroundArgb)).padding(pad)
+        }
+        Column(
+            modifier = surfaceMod,
             horizontalAlignment = appearance.horizontalAlignment.toGlanceHorizontalAlignment(),
             verticalAlignment = verticalAlignment,
         ) {
@@ -77,8 +96,15 @@ fun RainGlanceTileContainer(
             content()
         }
     } else {
-        val rimColor = Color(ColorMath.withAlpha(appearance.borderArgb, 0.45f))
+        val specularRim = ColorMath.blendArgb(appearance.borderArgb, 0xFFFFFFFF.toInt(), 0.24f)
+        val rimColor = Color(ColorMath.withAlpha(specularRim, 0.42f))
         val innerRadius = (appearance.cornerRadiusDp - 1).coerceAtLeast(0).dp
+        val innerMod = GlanceModifier
+            .fillMaxSize()
+            .cornerRadius(innerRadius)
+            .background(Color(appearance.backgroundArgb))
+            .let { if (onClick != null) it.clickable(onClick) else it }
+            .padding(pad)
         Box(
             modifier = modifier
                 .cornerRadius(radius)
@@ -86,11 +112,7 @@ fun RainGlanceTileContainer(
                 .padding(1.dp),
         ) {
             Column(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .cornerRadius(innerRadius)
-                    .background(Color(appearance.backgroundArgb))
-                    .padding(pad),
+                modifier = innerMod,
                 horizontalAlignment = appearance.horizontalAlignment.toGlanceHorizontalAlignment(),
                 verticalAlignment = verticalAlignment,
             ) {

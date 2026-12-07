@@ -67,7 +67,7 @@ class ToggleChecklistItemActionCallback : ActionCallback {
         val itemId = parameters[WidgetActionKeys.CHECKLIST_ITEM_ID] ?: return
         val app = context.applicationContext as? RainDroidApplication ?: return
         app.container.notesRepository.toggleChecklistItem(noteId, itemId)
-        app.container.widgetSyncCoordinator.requestRefresh("checklist_toggled", debounceMs = 0L)
+        app.container.widgetSyncCoordinator.refreshGlanceWidgetNow(glanceId, "checklist_toggled")
     }
 }
 
@@ -121,7 +121,7 @@ class MediaTransportActionCallback : ActionCallback {
         val skipOverride = app.container.preferencesRepository.snapshot().mediaSkipIntervalSeconds
         app.container.mediaPlaybackController.sendCommand(cmd, skipOverride)
         RainNotificationListenerService.schedulePostCommandSync(300L)
-        app.container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_transport_tap")
+        app.container.widgetSyncCoordinator.refreshMediaWidgetsNow("media_transport_tap")
     }
 }
 
@@ -161,7 +161,7 @@ class VolumeStepActionCallback : ActionCallback {
         val app = context.applicationContext as? RainDroidApplication ?: return
         app.container.mediaPlaybackController.adjustVolume(direction)
         app.container.systemVolumeObserver.refreshVolume()
-        app.container.widgetSyncCoordinator.requestImmediateMediaRefresh("volume_step")
+        app.container.widgetSyncCoordinator.refreshMediaWidgetsNow("volume_step")
     }
 }
 
@@ -196,7 +196,7 @@ class FocusTimerActionCallback : ActionCallback {
                 }
             }
         }
-        app.container.widgetSyncCoordinator.requestRefresh("focus_timer_$action", debounceMs = 0L)
+        app.container.widgetSyncCoordinator.refreshGlanceWidgetNow(glanceId, "focus_timer_$action")
     }
 }
 
@@ -205,7 +205,7 @@ class CycleSleepTimerActionCallback : ActionCallback {
         val app = context.applicationContext as? RainDroidApplication ?: return
         val next = app.container.sleepTimerManager.cyclePreset()
         app.container.preferencesRepository.update { it.copy(sleepTimerEndEpochMs = next.endEpochMs) }
-        app.container.widgetSyncCoordinator.requestImmediateMediaRefresh("sleep_timer_cycled")
+        app.container.widgetSyncCoordinator.refreshMediaWidgetsNow("sleep_timer_cycled")
     }
 }
 
@@ -224,7 +224,7 @@ class SwitchMediaSourceActionCallback : ActionCallback {
             preferred[(idx + 1) % preferred.size]
         }
         app.container.mediaPlaybackController.switchSource(target)
-        app.container.widgetSyncCoordinator.requestImmediateMediaRefresh("media_source_switched")
+        app.container.widgetSyncCoordinator.refreshMediaWidgetsNow("media_source_switched")
     }
 }
 
@@ -262,7 +262,7 @@ class TriggerWebhookActionCallback : ActionCallback {
             customConfigJson = TileConfigCodec.encodeWebhook(updatedCfg),
         )
         app.container.widgetConfigRepository.saveConfig(config.copy(canvasSpec = updatedSpec))
-        app.container.widgetSyncCoordinator.requestImmediateWidgetRefresh(appWidgetId, "webhook_triggered")
+        app.container.widgetSyncCoordinator.refreshWidgetNow(appWidgetId, "webhook_triggered")
 
         Handler(Looper.getMainLooper()).post {
             Toast.makeText(
@@ -291,7 +291,7 @@ class CycleStackedTileActionCallback : ActionCallback {
         val delta = parameters[WidgetActionKeys.STACK_DELTA] ?: 1
         val updatedSpec = GridLayoutReducer.cycleStackedTile(config.canvasSpec, tileId, delta)
         app.container.widgetConfigRepository.saveConfig(config.copy(canvasSpec = updatedSpec))
-        app.container.widgetSyncCoordinator.requestImmediateWidgetRefresh(appWidgetId, "stacked_tile_cycled")
+        app.container.widgetSyncCoordinator.refreshWidgetNow(appWidgetId, "stacked_tile_cycled")
     }
 }
 

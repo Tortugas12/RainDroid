@@ -100,23 +100,11 @@ object BuiltInWidgetTemplates {
         designId = "tpl_frosted_desk",
         name = "Frosted Glass Command Desk",
         category = "Workspace",
-        tagline = "Balanced frosted panes for clock, weather, media, calendar & Smart Folder",
+        tagline = "Floating frosted glass cards for clock, weather, media, calendar, battery ring & Quick Dock",
         archetype = WidgetArchetype.FULL_DECK,
-        containerSurfaceStyle = SurfaceStyle.FROSTED_GLASS,
+        containerSurfaceStyle = SurfaceStyle.FRAMELESS,
         themeTokens = BuiltInSkinPacks.frostedGlassDeck.themeTokens,
-        canvasSpec = GridCanvasSpec(
-            columnsPhone = 4,
-            columnsDesktop = 6,
-            minRows = 3,
-            tiles = listOf(
-                GridTileSpec("tpl_fg_clock", WidgetModuleType.CLOCK, 0, 0, 2, 1),
-                GridTileSpec("tpl_fg_weather", WidgetModuleType.WEATHER, 2, 0, 2, 1),
-                GridTileSpec("tpl_fg_media", WidgetModuleType.MEDIA, 0, 1, 2, 1),
-                GridTileSpec("tpl_fg_cal", WidgetModuleType.CALENDAR, 2, 1, 2, 1),
-                GridTileSpec("tpl_fg_folder", WidgetModuleType.SMART_FOLDER, 0, 2, 2, 1),
-                GridTileSpec("tpl_fg_cmd", WidgetModuleType.COMMAND_PILL, 2, 2, 2, 1),
-            ),
-        ),
+        canvasSpec = BuiltInSkinPacks.frostedGlassDeck.sampleCanvasSpec,
     )
 
     val focusProductivityDeck = WidgetDesignTemplate(

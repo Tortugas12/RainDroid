@@ -184,7 +184,6 @@ class RainDroidGlanceWidgetTest {
             RainDroidWidgetBody(
                 snapshot = snapshot,
                 expandedFolderId = null,
-                useViewFlipperTransitions = false,
             )
         }
         onNode(hasText("Partly Cloudy")).assertExists()
@@ -439,7 +438,6 @@ class RainDroidGlanceWidgetTest {
             RainDroidWidgetBody(
                 snapshot = snap,
                 expandedFolderId = null,
-                useViewFlipperTransitions = false,
             )
         }
         onNode(hasContentDescription("Previous page")).assertExists()
@@ -538,5 +536,132 @@ class RainDroidGlanceWidgetTest {
         assertEquals(2, WidgetBitmapMemory.calculateAdaptiveColumnCount(widthDp = 120f))
         assertEquals(3, WidgetBitmapMemory.calculateAdaptiveColumnCount(widthDp = 210f))
         assertEquals(5, WidgetBitmapMemory.calculateAdaptiveColumnCount(widthDp = 360f, maxColumns = 5))
+    }
+
+    @Test
+    fun stackedSlotPageZeroRendersOnlyCalendarAndExcludesNotes() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(340.dp, 200.dp))
+        val snap = buildSnapshot(
+            archetype = WidgetArchetype.MODULAR_GRID,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = GridCanvasSpec(
+                columnsPhone = 4,
+                activePageIndex = 0,
+                tiles = listOf(
+                    GridTileSpec(
+                        id = "stack_cal_notes",
+                        moduleType = WidgetModuleType.CALENDAR,
+                        col = 0,
+                        row = 0,
+                        colSpan = 4,
+                        rowSpan = 1,
+                        stackedModules = listOf(WidgetModuleType.CALENDAR, WidgetModuleType.NOTES),
+                    ),
+                ),
+            ),
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = snap, expandedFolderId = null)
+        }
+        onNode(hasText("Clear schedule ahead")).assertExists()
+        onNode(hasText("Verify Glance 1.2.0")).assertDoesNotExist()
+    }
+
+    @Test
+    fun stackedSlotPageOneRendersOnlyNotesAndExcludesCalendar() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(340.dp, 200.dp))
+        val snap = buildSnapshot(
+            archetype = WidgetArchetype.MODULAR_GRID,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = GridCanvasSpec(
+                columnsPhone = 4,
+                activePageIndex = 1,
+                tiles = listOf(
+                    GridTileSpec(
+                        id = "stack_cal_notes",
+                        moduleType = WidgetModuleType.CALENDAR,
+                        col = 0,
+                        row = 0,
+                        colSpan = 4,
+                        rowSpan = 1,
+                        stackedModules = listOf(WidgetModuleType.CALENDAR, WidgetModuleType.NOTES),
+                    ),
+                ),
+            ),
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = snap, expandedFolderId = null)
+        }
+        onNode(hasText("Verify Glance 1.2.0")).assertExists()
+        onNode(hasText("Clear schedule ahead")).assertDoesNotExist()
+    }
+
+    @Test
+    fun quickDockLauncherStripRendersAppsAtStandardHeight() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(340.dp, 110.dp))
+        val snap = buildSnapshot(
+            archetype = WidgetArchetype.MODULAR_GRID,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = GridCanvasSpec(
+                columnsPhone = 4,
+                tiles = listOf(
+                    GridTileSpec(
+                        id = "dock_std",
+                        moduleType = WidgetModuleType.SMART_FOLDER,
+                        col = 0,
+                        row = 0,
+                        colSpan = 4,
+                        rowSpan = 1,
+                        folderId = sampleFolder.folderId,
+                        customConfigJson = TileConfigCodec.encodeQuickDock(
+                            QuickDockTileConfig(
+                                cardStyle = QuickDockCardStyle.LAUNCHER_STRIP,
+                                maxSlots = 4,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = snap, expandedFolderId = null)
+        }
+        onNode(hasContentDescription("Spotify")).assertExists()
+        onNode(hasContentDescription("GitHub")).assertExists()
+        onNode(hasText("Open Dock")).assertExists()
+    }
+
+    @Test
+    fun quickDockLauncherStripCollapsesToCompactButtonWhenCramped() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(340.dp, 64.dp))
+        val snap = buildSnapshot(
+            archetype = WidgetArchetype.MODULAR_GRID,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = GridCanvasSpec(
+                columnsPhone = 4,
+                tiles = listOf(
+                    GridTileSpec(
+                        id = "dock_cramped",
+                        moduleType = WidgetModuleType.SMART_FOLDER,
+                        col = 0,
+                        row = 0,
+                        colSpan = 4,
+                        rowSpan = 1,
+                        folderId = sampleFolder.folderId,
+                        customConfigJson = TileConfigCodec.encodeQuickDock(
+                            QuickDockTileConfig(
+                                cardStyle = QuickDockCardStyle.LAUNCHER_STRIP,
+                                maxSlots = 4,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = snap, expandedFolderId = null)
+        }
+        onNode(hasText("Open Dock")).assertExists()
+        onNode(hasContentDescription("Spotify")).assertDoesNotExist()
     }
 }

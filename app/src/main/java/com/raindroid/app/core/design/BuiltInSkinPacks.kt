@@ -2,6 +2,10 @@ package com.raindroid.app.core.design
 
 import com.raindroid.app.widget.GridCanvasSpec
 import com.raindroid.app.widget.GridTileSpec
+import com.raindroid.app.widget.QuickDockCardStyle
+import com.raindroid.app.widget.QuickDockTileConfig
+import com.raindroid.app.widget.TileConfigCodec
+import com.raindroid.app.widget.WeatherTileConfig
 import com.raindroid.app.widget.WidgetModuleType
 import kotlinx.serialization.Serializable
 
@@ -156,44 +160,124 @@ object BuiltInSkinPacks {
     val frostedGlassDeck = SkinPack(
         id = "skin_frosted_glass",
         name = "Frosted Glass Deck",
-        tagline = "Translucent charcoal panes with 1dp specular rim and cyan-blue accents",
+        tagline = "Floating translucent glass panes with 1dp specular rim and cyan accents",
         themePresetId = ThemePresetId.FROSTED_GLASS,
-        containerSurfaceStyle = SurfaceStyle.FROSTED_GLASS,
+        containerSurfaceStyle = SurfaceStyle.FRAMELESS,
         themeTokens = ThemeTokens(
             presetId = ThemePresetId.FROSTED_GLASS,
             backgroundHex = "#0E131B",
             gradientEndHex = "#182232",
-            surfaceHex = "#0E131B",
-            surfaceAlpha = 0.74f,
+            surfaceHex = "#121A2A",
+            surfaceAlpha = 0.72f,
             accentHex = "#38BDF8",
             secondaryAccentHex = "#818CF8",
             onSurfaceHex = "#F8FAFC",
             mutedTextHex = "#94A3B8",
-            borderHex = "#303B4E",
+            borderHex = "#64748B",
             borderWidthDp = 1f,
-            cornerRadiusDp = 20,
+            cornerRadiusDp = 22,
             fontFamily = FontFamilyChoice.SANS,
             textScale = TextScaleChoice.NORMAL,
-            meterStyle = MeterStyle.LINEAR_BAR,
+            meterStyle = MeterStyle.CIRCULAR_GAUGE,
             isDark = true,
         ),
         defaultCardOverride = CardStyleOverride(
             surfaceStyle = SurfaceStyle.FROSTED_GLASS,
-            backgroundAlpha = 0.74f,
+            backgroundAlpha = 0.72f,
             borderWidthDp = 1f,
-            cornerRadiusDp = 18,
-            meterStyle = MeterStyle.LINEAR_BAR,
+            cornerRadiusDp = 22,
+            showHeader = false,
+            meterStyle = MeterStyle.CIRCULAR_GAUGE,
             density = DensityChoice.STANDARD,
         ),
         sampleCanvasSpec = GridCanvasSpec(
             columnsPhone = 4,
             columnsDesktop = 6,
+            minRows = 5,
             tiles = listOf(
-                GridTileSpec("fg_clock", WidgetModuleType.CLOCK, 0, 0, 2, 1),
-                GridTileSpec("fg_weather", WidgetModuleType.WEATHER, 2, 0, 2, 1),
-                GridTileSpec("fg_media", WidgetModuleType.MEDIA, 0, 1, 2, 1),
-                GridTileSpec("fg_calendar", WidgetModuleType.CALENDAR, 2, 1, 2, 1),
-                GridTileSpec("fg_folder", WidgetModuleType.SMART_FOLDER, 0, 2, 4, 1),
+                GridTileSpec(
+                    id = "fg_clock",
+                    moduleType = WidgetModuleType.CLOCK,
+                    col = 0,
+                    row = 0,
+                    colSpan = 2,
+                    rowSpan = 1,
+                    styleOverride = CardStyleOverride(
+                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+                        showHeader = false,
+                        horizontalAlignment = HorizontalAlignChoice.CENTER,
+                    ),
+                ),
+                GridTileSpec(
+                    id = "fg_weather",
+                    moduleType = WidgetModuleType.WEATHER,
+                    col = 2,
+                    row = 0,
+                    colSpan = 2,
+                    rowSpan = 1,
+                    styleOverride = CardStyleOverride(
+                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+                        showHeader = false,
+                        horizontalAlignment = HorizontalAlignChoice.CENTER,
+                    ),
+                    customConfigJson = TileConfigCodec.encodeWeather(
+                        WeatherTileConfig(showForecast = false),
+                    ),
+                ),
+                GridTileSpec(
+                    id = "fg_media",
+                    moduleType = WidgetModuleType.MEDIA,
+                    col = 0,
+                    row = 1,
+                    colSpan = 4,
+                    rowSpan = 1,
+                    styleOverride = CardStyleOverride(
+                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+                        showHeader = false,
+                    ),
+                ),
+                GridTileSpec(
+                    id = "fg_calendar",
+                    moduleType = WidgetModuleType.CALENDAR,
+                    col = 0,
+                    row = 2,
+                    colSpan = 2,
+                    rowSpan = 1,
+                    styleOverride = CardStyleOverride(
+                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+                        showHeader = false,
+                    ),
+                ),
+                GridTileSpec(
+                    id = "fg_battery",
+                    moduleType = WidgetModuleType.BATTERY_DETAIL,
+                    col = 2,
+                    row = 2,
+                    colSpan = 2,
+                    rowSpan = 1,
+                    styleOverride = CardStyleOverride(
+                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+                        showHeader = false,
+                    ),
+                ),
+                GridTileSpec(
+                    id = "fg_folder",
+                    moduleType = WidgetModuleType.SMART_FOLDER,
+                    col = 0,
+                    row = 3,
+                    colSpan = 4,
+                    rowSpan = 2,
+                    styleOverride = CardStyleOverride(
+                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+                        showHeader = false,
+                    ),
+                    customConfigJson = TileConfigCodec.encodeQuickDock(
+                        QuickDockTileConfig(
+                            cardStyle = QuickDockCardStyle.LAUNCHER_STRIP,
+                            maxSlots = 4,
+                        ),
+                    ),
+                ),
             ),
         ),
     )

@@ -1129,6 +1129,31 @@ private fun DirectManipulationCanvasScreen(
                                     )
                                 }
                             }
+                            OutlinedButton(
+                                onClick = {
+                                    val activePack = BuiltInSkinPacks.byId(prefs.activeSkinPackId)
+                                        ?: BuiltInSkinPacks.frostedGlassDeck
+                                    val defaultCfg = container.widgetConfigRepository.buildDefaultConfig(
+                                        appWidgetId = config.appWidgetId,
+                                        archetype = config.archetype,
+                                        skinPack = activePack,
+                                        defaultFolderId = folders.firstOrNull()?.folderId,
+                                    )
+                                    onUpdateConfig(
+                                        config.copy(
+                                            canvasSpec = defaultCfg.canvasSpec,
+                                            themeTokens = defaultCfg.themeTokens,
+                                            containerSurfaceStyle = defaultCfg.containerSurfaceStyle,
+                                        ),
+                                    )
+                                    selectedTileId = null
+                                    gridDialogOpen = false
+                                    Toast.makeText(context, "Reset to default layout — tap Save to apply", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(text = "Reset to Default Layout")
+                            }
                         }
                     },
                     confirmButton = {

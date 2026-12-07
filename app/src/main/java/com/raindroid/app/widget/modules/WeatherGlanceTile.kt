@@ -9,7 +9,6 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.action.actionParametersOf
-import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
@@ -30,6 +29,7 @@ import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.data.repo.WeatherSnapshot
 import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
+import com.raindroid.app.widget.TileHeightTier
 import com.raindroid.app.widget.TileSizeClass
 import com.raindroid.app.widget.WidgetActionKeys
 import com.raindroid.app.widget.WidgetModuleType
@@ -55,24 +55,25 @@ fun WeatherGlanceTile(
     } else {
         RainDroidIcons.WeatherPartly
     }
+    val openWeatherAction = actionRunCallback<OpenCardDetailPopupActionCallback>(
+        actionParametersOf(
+            WidgetActionKeys.MODULE_TYPE to WidgetModuleType.WEATHER.name,
+            WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+            WidgetActionKeys.TILE_ID to tileId,
+        ),
+    )
 
     RainGlanceTileContainer(
         appearance = appearance,
         defaultTitle = snapshot?.locationLabel ?: "Weather",
         iconRes = weatherIcon,
-        modifier = modifier.clickable(
-            actionRunCallback<OpenCardDetailPopupActionCallback>(
-                actionParametersOf(
-                    WidgetActionKeys.MODULE_TYPE to WidgetModuleType.WEATHER.name,
-                    WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
-                    WidgetActionKeys.TILE_ID to tileId,
-                ),
-            ),
-        ),
+        modifier = modifier,
+        onClick = openWeatherAction,
     ) {
         if (snapshot == null) {
             Row(
                 modifier = GlanceModifier.fillMaxWidth(),
+                horizontalAlignment = appearance.horizontalAlignment.toGlanceHorizontalAlignment(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -103,8 +104,20 @@ fun WeatherGlanceTile(
             return@RainGlanceTileContainer
         }
 
+        val iconSize = when (sizeClass.heightTier) {
+            TileHeightTier.COMPACT -> 22.dp
+            TileHeightTier.STANDARD -> 32.dp
+            TileHeightTier.TALL -> 36.dp
+        }
+        val tempSp = when (sizeClass.heightTier) {
+            TileHeightTier.COMPACT -> 18f
+            TileHeightTier.STANDARD -> 24f
+            TileHeightTier.TALL -> 28f
+        } * appearance.textScale.multiplier
+
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
+            horizontalAlignment = appearance.horizontalAlignment.toGlanceHorizontalAlignment(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (appearance.showIcons) {
@@ -112,18 +125,17 @@ fun WeatherGlanceTile(
                     provider = ImageProvider(weatherIcon),
                     contentDescription = snapshot.conditionLabel,
                     colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
-                    modifier = GlanceModifier.size(if (sizeClass.isCompactHeight) 22.dp else 26.dp),
+                    modifier = GlanceModifier.size(iconSize),
                 )
                 Spacer(modifier = GlanceModifier.width(8.dp))
             }
             Column {
-                val tempSp = if (sizeClass.isCompactHeight) 18f else 22f
                 Text(
                     text = snapshot.currentTempFormatted(useCelsius),
                     maxLines = 1,
                     style = TextStyle(
                         color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                        fontSize = (tempSp * appearance.textScale.multiplier).sp,
+                        fontSize = tempSp.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                     ),
@@ -134,7 +146,7 @@ fun WeatherGlanceTile(
                         maxLines = 1,
                         style = TextStyle(
                             color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                            fontSize = (11f * appearance.textScale.multiplier).sp,
+                            fontSize = (11.5f * appearance.textScale.multiplier).sp,
                             fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                         ),
                     )

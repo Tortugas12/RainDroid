@@ -23,7 +23,6 @@ import androidx.glance.LocalSize
 import androidx.glance.action.Action
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
-import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.SizeMode
@@ -107,6 +106,7 @@ data class WidgetRenderSnapshot(
     val locale: Locale = Locale.US,
     val syncRevision: Long = 0L,
     val packageName: String = BuildConfig.APPLICATION_ID,
+    val appContext: Context? = null,
 )
 
 /**
@@ -327,6 +327,7 @@ open class RainDroidGlanceWidget(
             bitmaps = baseHoisted,
             locale = context.resources.configuration.locales[0] ?: Locale.US,
             packageName = context.packageName,
+            appContext = context.applicationContext,
         )
 
         provideContent {
@@ -521,7 +522,6 @@ open class RainDroidGlanceWidget(
 fun RainDroidWidgetBody(
     snapshot: WidgetRenderSnapshot,
     expandedFolderId: String?,
-    useViewFlipperTransitions: Boolean = true,
 ) {
     val size = LocalSize.current
     val isDesktopWidth = size.width >= 420.dp
@@ -613,7 +613,6 @@ fun RainDroidWidgetBody(
                                     expandedFolderId = expandedFolderId,
                                     slotWidthDp = slot.widthDp,
                                     slotHeightDp = slot.heightDp,
-                                    useViewFlipperTransitions = useViewFlipperTransitions,
                                     modifier = GlanceModifier
                                         .width(slot.widthDp.dp)
                                         .height(slot.heightDp.dp),
@@ -638,7 +637,6 @@ fun RainDroidWidgetBody(
                                             expandedFolderId = expandedFolderId,
                                             slotWidthDp = slot.widthDp,
                                             slotHeightDp = slot.heightDp,
-                                            useViewFlipperTransitions = useViewFlipperTransitions,
                                             modifier = GlanceModifier
                                                 .width(slot.widthDp.dp)
                                                 .height(slot.heightDp.dp),
@@ -694,52 +692,19 @@ private fun RenderGlanceTile(
     expandedFolderId: String?,
     slotWidthDp: Float,
     slotHeightDp: Float,
-    useViewFlipperTransitions: Boolean,
     modifier: GlanceModifier = GlanceModifier,
 ) {
     val sizeClass = TileSizeClass.fromDimensions(slotWidthDp, slotHeightDp)
     val activePageIndex = snapshot.config.canvasSpec.activePageIndex
-
-    if (tile.stackedModules.size <= 1 || !useViewFlipperTransitions) {
-        RenderSingleModule(
-            moduleType = tile.effectiveModuleTypeForPage(activePageIndex),
-            tile = tile,
-            appearance = appearance,
-            snapshot = snapshot,
-            expandedFolderId = expandedFolderId,
-            sizeClass = sizeClass,
-            modifier = modifier,
-        )
-    } else {
-        val stack = tile.effectiveStack()
-        val layoutRes = if (snapshot.config.canvasSpec.lastPageDirection < 0) {
-            R.layout.glance_stacked_flipper_prev
-        } else {
-            R.layout.glance_stacked_flipper_next
-        }
-        val rv = RemoteViews(snapshot.packageName, layoutRes).apply {
-            setInt(R.id.stacked_flipper, "setDisplayedChild", tile.clampedStackIndexForPage(activePageIndex))
-        }
-        AndroidRemoteViews(
-            remoteViews = rv,
-            containerViewId = R.id.stacked_flipper,
-            modifier = modifier,
-        ) {
-            stack.forEach { moduleType ->
-                RenderSingleModule(
-                    moduleType = moduleType,
-                    tile = tile,
-                    appearance = appearance,
-                    snapshot = snapshot,
-                    expandedFolderId = expandedFolderId,
-                    sizeClass = sizeClass,
-                    modifier = GlanceModifier
-                        .width(slotWidthDp.dp)
-                        .height(slotHeightDp.dp),
-                )
-            }
-        }
-    }
+    RenderSingleModule(
+        moduleType = tile.effectiveModuleTypeForPage(activePageIndex),
+        tile = tile,
+        appearance = appearance,
+        snapshot = snapshot,
+        expandedFolderId = expandedFolderId,
+        sizeClass = sizeClass,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -760,6 +725,8 @@ private fun RenderSingleModule(
             appWidgetId = snapshot.config.appWidgetId,
             tileId = tile.id,
             packageName = snapshot.packageName,
+            sizeClass = sizeClass,
+            appContext = snapshot.appContext,
             modifier = modifier,
         )
         WidgetModuleType.ANALOG_CLOCK -> AnalogClockGlanceTile(
@@ -876,6 +843,7 @@ private fun RenderSingleModule(
             batteryRingBitmap = snapshot.bitmaps.batteryDetailRing,
             appWidgetId = snapshot.config.appWidgetId,
             tileId = tile.id,
+            sizeClass = sizeClass,
             modifier = modifier,
         )
         WidgetModuleType.CUSTOM_BANNER -> CustomBannerGlanceTile(

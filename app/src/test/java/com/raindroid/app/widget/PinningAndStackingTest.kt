@@ -396,6 +396,27 @@ class PinningAndStackingTest {
         assertEquals(TileWidthTier.WIDE, tallWide.widthTier)
     }
 
+    @Test
+    fun frostedGlassDefaultUsesFloatingGlassHudProportions() {
+        val pack = BuiltInSkinPacks.frostedGlassDeck
+        assertEquals(SurfaceStyle.FRAMELESS, pack.containerSurfaceStyle)
+        val tiles = pack.sampleCanvasSpec.tiles
+        val clock = tiles.single { it.moduleType == WidgetModuleType.CLOCK }
+        val weather = tiles.single { it.moduleType == WidgetModuleType.WEATHER }
+        val media = tiles.single { it.moduleType == WidgetModuleType.MEDIA }
+        val calendar = tiles.single { it.moduleType == WidgetModuleType.CALENDAR }
+        val battery = tiles.single { it.moduleType == WidgetModuleType.BATTERY_DETAIL }
+        val folder = tiles.single { it.moduleType == WidgetModuleType.SMART_FOLDER }
+
+        assertEquals(2, clock.colSpan)
+        assertEquals(2, weather.colSpan)
+        assertEquals(4, media.colSpan)
+        assertEquals(2, calendar.colSpan)
+        assertEquals(2, battery.colSpan)
+        assertEquals(4, folder.colSpan)
+        assertEquals(2, folder.rowSpan)
+    }
+
     private object NoOpWidgetConfigDao : WidgetConfigDao {
         override fun observeAll(): Flow<List<WidgetConfigEntity>> = flowOf(emptyList())
         override suspend fun getAll(): List<WidgetConfigEntity> = emptyList()

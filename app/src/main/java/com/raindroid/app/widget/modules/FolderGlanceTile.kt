@@ -3,6 +3,7 @@ package com.raindroid.app.widget.modules
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
@@ -39,7 +40,6 @@ import com.raindroid.app.widget.OpenShortcutActionCallback
 import com.raindroid.app.widget.OpenSmartFolderPopupActionCallback
 import com.raindroid.app.widget.QuickDockCardStyle
 import com.raindroid.app.widget.QuickDockTileConfig
-import com.raindroid.app.widget.TileHeightTier
 import com.raindroid.app.widget.TileSizeClass
 import com.raindroid.app.widget.ToggleInlineFolderActionCallback
 import com.raindroid.app.widget.WidgetActionKeys
@@ -147,14 +147,15 @@ fun FolderGlanceTile(
 
     val showLauncherStrip = dockConfig.cardStyle == QuickDockCardStyle.LAUNCHER_STRIP &&
         launchableItems.isNotEmpty() &&
-        sizeClass.heightTier == TileHeightTier.TALL
+        !sizeClass.isCompactHeight
 
     if (!showLauncherStrip) {
         RainGlanceTileContainer(
             appearance = appearance,
             defaultTitle = folder.name,
             iconRes = if (isExpanded) RainDroidIcons.FolderOpen else RainDroidIcons.byKey(folder.iconName),
-            modifier = modifier.clickable(triggerAction),
+            modifier = modifier,
+            onClick = triggerAction,
         ) {
             OpenDockButtonRow(
                 appearance = appearance,
@@ -228,12 +229,18 @@ fun FolderGlanceTile(
 
     val maxIconsForWidth = if (sizeClass.isNarrowWidth) 2 else if (sizeClass.isWideWidth) 5 else 4
     val visibleApps = launchableItems.take(dockConfig.maxSlots.coerceIn(1, maxIconsForWidth))
+    val appTileHeight = if (sizeClass.isTallHeight) 48.dp else 40.dp
+    val appIconSize = if (sizeClass.isTallHeight) 30.dp else 26.dp
+    val fallbackIconSize = if (sizeClass.isTallHeight) 26.dp else 22.dp
+    val stripGap = if (sizeClass.isTallHeight) 8.dp else 6.dp
+    val pillHeight = if (sizeClass.isTallHeight) 36.dp else 32.dp
 
     RainGlanceTileContainer(
         appearance = appearance,
         defaultTitle = folder.name,
         iconRes = RainDroidIcons.byKey(folder.iconName),
-        modifier = modifier.clickable(popupAction),
+        modifier = modifier,
+        onClick = popupAction,
     ) {
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
@@ -257,9 +264,9 @@ fun FolderGlanceTile(
                 Box(
                     modifier = GlanceModifier
                         .defaultWeight()
-                        .height(40.dp)
+                        .height(appTileHeight)
                         .cornerRadius(12.dp)
-                        .background(Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.08f)))
+                        .background(Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.09f)))
                         .clickable(itemClick),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -267,26 +274,27 @@ fun FolderGlanceTile(
                         Image(
                             provider = ImageProvider(bmp),
                             contentDescription = item.label,
-                            modifier = GlanceModifier.size(26.dp),
+                            modifier = GlanceModifier.size(appIconSize),
                         )
                     } else {
                         Image(
                             provider = ImageProvider(RainDroidIcons.byKey(item.iconKey)),
                             contentDescription = item.label,
                             colorFilter = ColorFilter.tint(folderTint.toGlanceColorProvider()),
-                            modifier = GlanceModifier.size(24.dp),
+                            modifier = GlanceModifier.size(fallbackIconSize),
                         )
                     }
                 }
             }
         }
-        Spacer(modifier = GlanceModifier.height(8.dp))
+        Spacer(modifier = GlanceModifier.height(stripGap))
         OpenDockButtonRow(
             appearance = appearance,
             folderTint = folderTint,
             iconRes = RainDroidIcons.byKey(folder.iconName),
             label = "Open Dock",
             withGlassRim = true,
+            pillHeight = pillHeight,
             onClickModifier = GlanceModifier.clickable(popupAction),
         )
     }
@@ -299,8 +307,13 @@ private fun OpenDockButtonRow(
     iconRes: Int,
     label: String,
     withGlassRim: Boolean,
+    pillHeight: Dp = 34.dp,
     onClickModifier: GlanceModifier = GlanceModifier,
 ) {
+    val badgeSize = if (withGlassRim) 22.dp else 30.dp
+    val badgeIconSize = if (withGlassRim) 13.dp else 17.dp
+    val labelSp = (if (withGlassRim) 12f else 13f) * appearance.textScale.multiplier
+
     val rowContent: @Composable () -> Unit = {
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
@@ -309,8 +322,8 @@ private fun OpenDockButtonRow(
             if (appearance.showIcons) {
                 Box(
                     modifier = GlanceModifier
-                        .size(30.dp)
-                        .cornerRadius(9.dp)
+                        .size(badgeSize)
+                        .cornerRadius(if (withGlassRim) 7.dp else 9.dp)
                         .background(Color(ColorMath.withAlpha(folderTint, 0.18f))),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -318,7 +331,7 @@ private fun OpenDockButtonRow(
                         provider = ImageProvider(iconRes),
                         contentDescription = null,
                         colorFilter = ColorFilter.tint(folderTint.toGlanceColorProvider()),
-                        modifier = GlanceModifier.size(17.dp),
+                        modifier = GlanceModifier.size(badgeIconSize),
                     )
                 }
                 Spacer(modifier = GlanceModifier.width(8.dp))
@@ -329,7 +342,7 @@ private fun OpenDockButtonRow(
                 modifier = GlanceModifier.defaultWeight(),
                 style = TextStyle(
                     color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                    fontSize = (13f * appearance.textScale.multiplier).sp,
+                    fontSize = labelSp.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                 ),
@@ -339,7 +352,7 @@ private fun OpenDockButtonRow(
                 provider = ImageProvider(RainDroidIcons.ChevronRight),
                 contentDescription = label,
                 colorFilter = ColorFilter.tint(appearance.mutedTextArgb.toGlanceColorProvider()),
-                modifier = GlanceModifier.size(16.dp),
+                modifier = GlanceModifier.size(15.dp),
             )
         }
     }
@@ -348,16 +361,17 @@ private fun OpenDockButtonRow(
         Box(
             modifier = onClickModifier
                 .fillMaxWidth()
+                .height(pillHeight)
                 .cornerRadius(12.dp)
-                .background(Color(ColorMath.withAlpha(appearance.borderArgb, 0.35f)))
+                .background(Color(ColorMath.withAlpha(appearance.borderArgb, 0.38f)))
                 .padding(1.dp),
         ) {
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .cornerRadius(11.dp)
-                    .background(Color(ColorMath.withAlpha(appearance.backgroundArgb, 0.92f)))
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .background(Color(ColorMath.withAlpha(appearance.backgroundArgb, 0.90f)))
+                    .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 rowContent()

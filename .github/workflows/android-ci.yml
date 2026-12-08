@@ -2,13 +2,12 @@ name: Build & Sign APK
 
 on:
   push:
-    branches: [main, "feature/**"]
+    branches: [main, "feat/**"]
     paths-ignore:
       - "**/*.md"
       - "docs/**"
       - "LICENSE"
       - ".gitignore"
-      - "playnite-bridge/**"
       - "releases/**"
   pull_request:
     branches: [main]

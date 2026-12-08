@@ -27,6 +27,17 @@ data class WidgetDesignTemplate(
  */
 object BuiltInWidgetTemplates {
 
+    val bentoLaunchpad = WidgetDesignTemplate(
+        designId = "tpl_bento_launchpad",
+        name = "Bento Launchpad",
+        category = "HUD",
+        tagline = "Clean frosted status bar, side-by-side Agenda & Media, and Command + 4-app Dock",
+        archetype = WidgetArchetype.FULL_DECK,
+        containerSurfaceStyle = SurfaceStyle.FRAMELESS,
+        themeTokens = BuiltInSkinPacks.frostedGlassDeck.themeTokens,
+        canvasSpec = BuiltInSkinPacks.frostedGlassDeck.sampleCanvasSpec,
+    )
+
     val obsidianHud = WidgetDesignTemplate(
         designId = "tpl_obsidian_hud",
         name = "Obsidian HUD",
@@ -250,6 +261,7 @@ object BuiltInWidgetTemplates {
     )
 
     val all: List<WidgetDesignTemplate> = listOf(
+        bentoLaunchpad,
         obsidianHud,
         frostedGlassCommandDesk,
         focusProductivityDeck,

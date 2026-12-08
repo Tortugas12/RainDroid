@@ -35,6 +35,7 @@ import com.raindroid.app.core.design.SkinPack
 import com.raindroid.app.core.design.SurfaceStyle
 import com.raindroid.app.core.design.TextScaleChoice
 import com.raindroid.app.data.db.SmartFolderEntity
+import com.raindroid.app.data.repo.InstalledAppInfo
 import com.raindroid.app.widget.CountdownTileConfig
 import com.raindroid.app.widget.CustomBannerTileConfig
 import com.raindroid.app.widget.DecodedWidgetConfig
@@ -56,8 +57,7 @@ enum class InspectorTab(val title: String) {
  * Compact 3-tab translucent Style & Data Inspector supporting:
  * - Surface style, opacity, corner radius, showHeader (off by default), showIcons
  * - Typography, alignment, meter style, density
- * - Per-card data (Smart Folder, Countdown, Custom Banner, Media backdrop, Webhook/Server config)
- * - Stacked Multi-Page Widget Slots (up to 3 stacked cards per grid slot)
+ * - Per-card data (Smart Folder, Countdown, Custom Banner, Media backdrop, Command Dock, Webhook/Server config)
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -68,7 +68,7 @@ fun TileStyleInspectorPanel(
     onUpdateTileOverride: (String, CardStyleOverride) -> Unit,
     onUpdateTileData: (tileId: String, customJson: String?, folderId: String?, updateFolder: Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    onUpdateTileStack: (tileId: String, stackedModules: List<WidgetModuleType>) -> Unit = { _, _ -> },
+    installedApps: List<InstalledAppInfo> = emptyList(),
     initialTab: InspectorTab = InspectorTab.SURFACE,
 ) {
     var tabIdx by remember(tile.id, initialTab) { mutableIntStateOf(initialTab.ordinal) }
@@ -477,6 +477,22 @@ fun TileStyleInspectorPanel(
                         )
                     }
 
+                    WidgetModuleType.COMMAND_PILL -> {
+                        val dockCfg = TileConfigCodec.decodeCommandDock(tile.customConfigJson)
+                        DockAppPickerSection(
+                            dockConfig = dockCfg,
+                            installedApps = installedApps,
+                            onDockConfigChange = { next ->
+                                onUpdateTileData(
+                                    tile.id,
+                                    TileConfigCodec.encodeCommandDock(next),
+                                    null,
+                                    false,
+                                )
+                            },
+                        )
+                    }
+
                     else -> {
                         Text(
                             text = "This card binds directly to live device & RainDroid data. Drag its outer edge handles on the canvas to resize it.",
@@ -484,53 +500,6 @@ fun TileStyleInspectorPanel(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-
-                // Stacked Multi-Page Widget Slot Editor (Phase 3.5 — up to 3 stacked cards per slot)
-                val currentStack = tile.effectiveStack()
-                Text(
-                    text = "Stacked Slot Pages (${currentStack.size}/3)",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                Text(
-                    text = "Stack up to 3 cards in this slot and tap the prev/next arrows on your home screen to switch.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    WidgetModuleType.entries.forEach { candidate ->
-                        val isPrimary = candidate == tile.moduleType
-                        val inStack = candidate in currentStack
-                        FilterChip(
-                            selected = inStack,
-                            onClick = {
-                                if (isPrimary) return@FilterChip
-                                val next = if (inStack) {
-                                    currentStack.filterNot { it == candidate }
-                                } else if (currentStack.size < 3) {
-                                    currentStack + candidate
-                                } else {
-                                    currentStack
-                                }
-                                onUpdateTileStack(tile.id, next)
-                            },
-                            label = {
-                                Text(
-                                    text = if (isPrimary) "${candidate.label} (Base)" else candidate.label,
-                                )
-                            },
-                        )
-                    }
-                }
-                if (currentStack.size > 1) {
-                    Text(
-                        text = "Stacked cards switch together using the bottom widget pager dock.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }

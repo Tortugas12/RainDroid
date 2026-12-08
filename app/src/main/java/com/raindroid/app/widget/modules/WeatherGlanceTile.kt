@@ -1,5 +1,6 @@
 package com.raindroid.app.widget.modules
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -8,8 +9,6 @@ import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
-import androidx.glance.action.actionParametersOf
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -28,10 +27,8 @@ import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.data.repo.WeatherSnapshot
-import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
-import com.raindroid.app.widget.TileHeightTier
 import com.raindroid.app.widget.TileSizeClass
-import com.raindroid.app.widget.WidgetActionKeys
+import com.raindroid.app.widget.WidgetDirectIntents
 import com.raindroid.app.widget.WidgetModuleType
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -48,19 +45,20 @@ fun WeatherGlanceTile(
     showForecast: Boolean = true,
     sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
     locale: Locale = Locale.US,
+    appContext: Context? = null,
     modifier: GlanceModifier = GlanceModifier,
 ) {
+    val metrics = sizeClass.metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
     val weatherIcon = if (snapshot != null) {
         RainDroidIcons.forWmoWeatherCode(snapshot.weatherCode, snapshot.isDay)
     } else {
         RainDroidIcons.WeatherPartly
     }
-    val openWeatherAction = actionRunCallback<OpenCardDetailPopupActionCallback>(
-        actionParametersOf(
-            WidgetActionKeys.MODULE_TYPE to WidgetModuleType.WEATHER.name,
-            WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
-            WidgetActionKeys.TILE_ID to tileId,
-        ),
+    val openWeatherAction = WidgetDirectIntents.openCardDetail(
+        appContext = appContext,
+        moduleType = WidgetModuleType.WEATHER,
+        appWidgetId = appWidgetId,
+        tileId = tileId,
     )
 
     RainGlanceTileContainer(
@@ -104,16 +102,8 @@ fun WeatherGlanceTile(
             return@RainGlanceTileContainer
         }
 
-        val iconSize = when (sizeClass.heightTier) {
-            TileHeightTier.COMPACT -> 22.dp
-            TileHeightTier.STANDARD -> 32.dp
-            TileHeightTier.TALL -> 36.dp
-        }
-        val tempSp = when (sizeClass.heightTier) {
-            TileHeightTier.COMPACT -> 18f
-            TileHeightTier.STANDARD -> 24f
-            TileHeightTier.TALL -> 28f
-        } * appearance.textScale.multiplier
+        val iconSize = (24f * metrics.scaleFactor).coerceIn(20f, 36f).dp
+        val tempSp = (22f * metrics.scaleFactor).coerceIn(17f, 28f) * appearance.textScale.multiplier
 
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
@@ -154,7 +144,7 @@ fun WeatherGlanceTile(
             }
         }
 
-        if (showForecast && snapshot.daily.isNotEmpty() && !sizeClass.isCompactHeight) {
+        if (showForecast && snapshot.daily.isNotEmpty() && metrics.innerHeightDp >= 106f) {
             Spacer(modifier = GlanceModifier.height(6.dp))
             Row(modifier = GlanceModifier.fillMaxWidth()) {
                 snapshot.daily.take(3).forEach { day ->

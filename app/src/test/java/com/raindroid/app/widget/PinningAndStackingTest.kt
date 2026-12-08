@@ -401,20 +401,54 @@ class PinningAndStackingTest {
         val pack = BuiltInSkinPacks.frostedGlassDeck
         assertEquals(SurfaceStyle.FRAMELESS, pack.containerSurfaceStyle)
         val tiles = pack.sampleCanvasSpec.tiles
-        val clock = tiles.single { it.moduleType == WidgetModuleType.CLOCK }
-        val weather = tiles.single { it.moduleType == WidgetModuleType.WEATHER }
-        val media = tiles.single { it.moduleType == WidgetModuleType.MEDIA }
+        assertEquals(4, tiles.size)
+        tiles.forEach { tile ->
+            assertTrue(tile.stackedModules.isEmpty())
+            assertEquals(SurfaceStyle.FROSTED_GLASS, tile.styleOverride?.surfaceStyle)
+        }
+        val statusBar = tiles.single { it.moduleType == WidgetModuleType.BENTO_STATUS_BAR }
         val calendar = tiles.single { it.moduleType == WidgetModuleType.CALENDAR }
-        val battery = tiles.single { it.moduleType == WidgetModuleType.BATTERY_DETAIL }
-        val folder = tiles.single { it.moduleType == WidgetModuleType.SMART_FOLDER }
+        val media = tiles.single { it.moduleType == WidgetModuleType.MEDIA }
+        val commandDock = tiles.single { it.moduleType == WidgetModuleType.COMMAND_PILL }
 
-        assertEquals(2, clock.colSpan)
-        assertEquals(2, weather.colSpan)
-        assertEquals(4, media.colSpan)
+        assertEquals(4, statusBar.colSpan)
+        assertEquals(1, statusBar.rowSpan)
         assertEquals(2, calendar.colSpan)
-        assertEquals(2, battery.colSpan)
-        assertEquals(4, folder.colSpan)
-        assertEquals(2, folder.rowSpan)
+        assertEquals(2, calendar.rowSpan)
+        assertEquals(2, media.colSpan)
+        assertEquals(2, media.rowSpan)
+        assertEquals(4, commandDock.colSpan)
+        assertEquals(1, commandDock.rowSpan)
+    }
+
+    @Test
+    fun tileMetricsScalesListRowsGaugesAndDockIconsContinuously() {
+        val halfWidthCard = TileSizeClass.fromDimensions(widthDp = 165f, heightDp = 110f).metrics()
+        assertTrue(halfWidthCard.maxListRows(rowHeightDp = 24f) in 2..4)
+        val gaugeSize = halfWidthCard.fitGaugeSizeDp(count = 3)
+        assertTrue("3 gauges + gaps must fit inside innerWidthDp", gaugeSize * 3f + 12f <= halfWidthCard.innerWidthDp + 0.5f)
+
+        val fullWidthDock = TileSizeClass.fromDimensions(widthDp = 340f, heightDp = 64f).metrics()
+        assertEquals(4, fullWidthDock.fitDockIconCount())
+
+        val narrowDock = TileSizeClass.fromDimensions(widthDp = 160f, heightDp = 64f).metrics()
+        assertTrue(narrowDock.fitDockIconCount() <= 1)
+    }
+
+    @Test
+    fun commandDockTileConfigRoundTripsThroughTileConfigCodec() {
+        val original = CommandDockTileConfig(
+            showSearchPill = false,
+            dockApps = listOf(
+                PinnedDockApp(packageName = "com.example.mail", activityName = "MainActivity", label = "Mail"),
+                PinnedDockApp(packageName = "com.example.cam", label = "Camera"),
+            ),
+        )
+        val encoded = TileConfigCodec.encodeCommandDock(original)
+        val decoded = TileConfigCodec.decodeCommandDock(encoded)
+        assertEquals(original, decoded)
+        assertTrue(TileConfigCodec.decodeCommandDock(null).showSearchPill)
+        assertTrue(TileConfigCodec.decodeCommandDock(null).dockApps.isEmpty())
     }
 
     private object NoOpWidgetConfigDao : WidgetConfigDao {

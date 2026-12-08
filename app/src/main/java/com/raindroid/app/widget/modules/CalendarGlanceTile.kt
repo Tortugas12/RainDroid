@@ -1,5 +1,6 @@
 package com.raindroid.app.widget.modules
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -8,8 +9,6 @@ import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
-import androidx.glance.action.actionParametersOf
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -19,6 +18,7 @@ import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
+import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
@@ -28,10 +28,8 @@ import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.data.repo.CalendarEventItem
-import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
-import com.raindroid.app.widget.TileHeightTier
 import com.raindroid.app.widget.TileSizeClass
-import com.raindroid.app.widget.WidgetActionKeys
+import com.raindroid.app.widget.WidgetDirectIntents
 import com.raindroid.app.widget.WidgetModuleType
 import java.time.Instant
 import java.time.ZoneId
@@ -48,16 +46,17 @@ fun CalendarGlanceTile(
     tileId: String,
     sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
     locale: Locale = Locale.US,
+    appContext: Context? = null,
     modifier: GlanceModifier = GlanceModifier,
 ) {
+    val metrics = sizeClass.metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
     val timeFmt = DateTimeFormatter.ofPattern(if (use24Hour) "HH:mm" else "h:mm a", locale)
     val dayFmt = DateTimeFormatter.ofPattern("MMM d", locale)
-    val openCalendarAction = actionRunCallback<OpenCardDetailPopupActionCallback>(
-        actionParametersOf(
-            WidgetActionKeys.MODULE_TYPE to WidgetModuleType.CALENDAR.name,
-            WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
-            WidgetActionKeys.TILE_ID to tileId,
-        ),
+    val openCalendarAction = WidgetDirectIntents.openCardDetail(
+        appContext = appContext,
+        moduleType = WidgetModuleType.CALENDAR,
+        appWidgetId = appWidgetId,
+        tileId = tileId,
     )
 
     RainGlanceTileContainer(
@@ -88,11 +87,38 @@ fun CalendarGlanceTile(
             return@RainGlanceTileContainer
         }
 
-        val maxRows = when (sizeClass.heightTier) {
-            TileHeightTier.COMPACT -> 1
-            TileHeightTier.STANDARD -> 2
-            TileHeightTier.TALL -> 4
+        val showCompactHeader = !appearance.showHeader && metrics.innerHeightDp >= 90f
+        if (showCompactHeader) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(
+                    provider = ImageProvider(RainDroidIcons.Calendar),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
+                    modifier = GlanceModifier.size(14.dp),
+                )
+                Spacer(modifier = GlanceModifier.width(6.dp))
+                Text(
+                    text = "Agenda",
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = appearance.onSurfaceArgb.toGlanceColorProvider(),
+                        fontSize = (13f * appearance.textScale.multiplier).sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                    ),
+                )
+            }
+            Spacer(modifier = GlanceModifier.height(6.dp))
         }
+
+        val maxRows = metrics.maxListRows(
+            rowHeightDp = 28f,
+            headerReserveDp = if (showCompactHeader) 24f else 0f,
+            maxCap = 5,
+        )
         events.take(maxRows).forEachIndexed { idx, event ->
             if (idx > 0) Spacer(modifier = GlanceModifier.height(4.dp))
             val timeLabel = if (event.allDay) {
@@ -102,14 +128,21 @@ fun CalendarGlanceTile(
                     .atZone(ZoneId.systemDefault())
                     .format(timeFmt)
             }
-            Row(modifier = GlanceModifier.fillMaxWidth()) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = timeLabel,
                     maxLines = 1,
+                    modifier = GlanceModifier
+                        .cornerRadius(8.dp)
+                        .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.22f)))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                     style = TextStyle(
                         color = appearance.accentArgb.toGlanceColorProvider(),
-                        fontSize = (11f * appearance.textScale.multiplier).sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = (10.5f * appearance.textScale.multiplier).sp,
+                        fontWeight = FontWeight.Bold,
                         fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                     ),
                 )
@@ -117,6 +150,7 @@ fun CalendarGlanceTile(
                 Text(
                     text = event.title,
                     maxLines = 1,
+                    modifier = GlanceModifier.defaultWeight(),
                     style = TextStyle(
                         color = appearance.onSurfaceArgb.toGlanceColorProvider(),
                         fontSize = (12f * appearance.textScale.multiplier).sp,

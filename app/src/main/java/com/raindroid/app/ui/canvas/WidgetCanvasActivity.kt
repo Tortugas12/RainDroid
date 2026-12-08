@@ -80,6 +80,7 @@ import com.raindroid.app.core.design.WidgetDesignTemplate
 import com.raindroid.app.core.ui.RainCard
 import com.raindroid.app.core.ui.RainEmptyState
 import com.raindroid.app.data.prefs.AppPreferencesSnapshot
+import com.raindroid.app.data.repo.InstalledAppInfo
 import com.raindroid.app.data.repo.WeatherSnapshot
 import com.raindroid.app.di.AppContainer
 import com.raindroid.app.widget.DecodedWidgetConfig
@@ -474,6 +475,8 @@ private fun DirectManipulationCanvasScreen(
     val allFolderItems by container.appLauncherRepository.allItemsFlow.collectAsState(initial = emptyList())
     val rawNotifs by container.notificationSummaryRepository.rawNotifications.collectAsState()
     var cachedWeather by remember { mutableStateOf<WeatherSnapshot?>(null) }
+    var installedApps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
+    var appsLoading by remember { mutableStateOf(true) }
     val telemetry = remember { container.deviceTelemetryRepository.readSnapshot() }
     val calEvents = remember(prefs.visibleCalendarIds) {
         if (container.calendarRepository.hasCalendarPermission()) {
@@ -485,8 +488,17 @@ private fun DirectManipulationCanvasScreen(
 
     LaunchedEffect(Unit) {
         cachedWeather = container.weatherRepository.loadCachedSnapshot()
+        installedApps = container.appLauncherRepository.loadInstalledApps()
+        appsLoading = false
     }
 
+    var quickSetupMode by rememberSaveable {
+        mutableStateOf(
+            config.canvasSpec.tiles.any {
+                it.moduleType == WidgetModuleType.BENTO_STATUS_BAR || it.moduleType == WidgetModuleType.COMMAND_PILL
+            },
+        )
+    }
     var selectedTileId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedWallpaperIdx by rememberSaveable { mutableIntStateOf(0) }
     var renameDialogOpen by remember { mutableStateOf(false) }
@@ -641,14 +653,59 @@ private fun DirectManipulationCanvasScreen(
                     }
                 }
 
-                // Full-bleed Canvas Stage (+ slim 340dp side drawer on desktop >= 840dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
+                // 2-segment mode switcher: Quick Setup vs. Layout Editor
+                TabRow(selectedTabIndex = if (quickSetupMode) 0 else 1) {
+                    Tab(
+                        selected = quickSetupMode,
+                        onClick = { quickSetupMode = true },
+                        text = { Text(text = "Quick Setup") },
+                    )
+                    Tab(
+                        selected = !quickSetupMode,
+                        onClick = { quickSetupMode = false },
+                        text = { Text(text = "Layout Editor") },
+                    )
+                }
+
+                if (quickSetupMode) {
+                    BentoQuickSetupSheet(
+                        config = config,
+                        installedApps = installedApps,
+                        appsLoading = appsLoading,
+                        onApplyTemplate = { tpl ->
+                            onUpdateConfig(
+                                config.copy(
+                                    displayName = tpl.name,
+                                    archetype = tpl.archetype,
+                                    containerSurfaceStyle = tpl.containerSurfaceStyle,
+                                    themeTokens = tpl.themeTokens,
+                                    canvasSpec = tpl.canvasSpec,
+                                ),
+                            )
+                        },
+                        onUpdateConfig = onUpdateConfig,
+                        onApplySkinPack = { pack ->
+                            onUpdateConfig(
+                                config.copy(
+                                    themeTokens = pack.themeTokens,
+                                    containerSurfaceStyle = pack.containerSurfaceStyle,
+                                ),
+                            )
+                        },
+                        onSwitchToLayoutEditor = { quickSetupMode = false },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    )
+                } else {
+                    // Full-bleed Canvas Stage (+ slim 340dp side drawer on desktop >= 840dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -868,6 +925,7 @@ private fun DirectManipulationCanvasScreen(
                                         config = config,
                                         tile = selectedTile,
                                         folders = folders,
+                                        installedApps = installedApps,
                                         initialTab = inspectorStartTab,
                                         onUpdateTileOverride = { id, ov ->
                                             onUpdateConfig(
@@ -885,11 +943,6 @@ private fun DirectManipulationCanvasScreen(
                                                         updFolder,
                                                     ),
                                                 ),
-                                            )
-                                        },
-                                        onUpdateTileStack = { id, stack ->
-                                            onUpdateConfig(
-                                                config.copy(canvasSpec = GridLayoutReducer.updateTileStack(config.canvasSpec, id, stack)),
                                             )
                                         },
                                     )
@@ -919,6 +972,7 @@ private fun DirectManipulationCanvasScreen(
                         }
                     }
                 }
+                }
             }
 
             // Phone compact translucent Bottom Sheet Inspector
@@ -935,6 +989,7 @@ private fun DirectManipulationCanvasScreen(
                             config = config,
                             tile = selectedTile,
                             folders = folders,
+                            installedApps = installedApps,
                             initialTab = inspectorStartTab,
                             onUpdateTileOverride = { id, ov ->
                                 onUpdateConfig(
@@ -952,11 +1007,6 @@ private fun DirectManipulationCanvasScreen(
                                             updFolder,
                                         ),
                                     ),
-                                )
-                            },
-                            onUpdateTileStack = { id, stack ->
-                                onUpdateConfig(
-                                    config.copy(canvasSpec = GridLayoutReducer.updateTileStack(config.canvasSpec, id, stack)),
                                 )
                             },
                         )

@@ -306,6 +306,7 @@ private fun CardDetailPopupOverlay(
         WidgetModuleType.NOTIFICATIONS -> "Notifications" to RainDroidIcons.Notifications
         WidgetModuleType.COUNTDOWN -> "Countdown" to RainDroidIcons.Calendar
         WidgetModuleType.CUSTOM_BANNER -> "Custom Banner" to RainDroidIcons.SkinPack
+        WidgetModuleType.BENTO_STATUS_BAR -> "System & Alerts" to RainDroidIcons.Widgets
         else -> moduleType.label to RainDroidIcons.Widgets
     }
 
@@ -323,7 +324,7 @@ private fun CardDetailPopupOverlay(
                 CalendarDetailPanel(container = container, onDismiss = onDismiss)
             WidgetModuleType.WEATHER ->
                 WeatherDetailPanel(container = container)
-            WidgetModuleType.TELEMETRY, WidgetModuleType.BATTERY_DETAIL ->
+            WidgetModuleType.TELEMETRY, WidgetModuleType.BATTERY_DETAIL, WidgetModuleType.BENTO_STATUS_BAR ->
                 TelemetryDetailPanel(container = container, onDismiss = onDismiss)
             WidgetModuleType.NOTES ->
                 NotesDetailPanel(container = container, matchedTile = matchedTile, onDismiss = onDismiss)

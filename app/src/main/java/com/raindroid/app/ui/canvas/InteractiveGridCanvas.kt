@@ -1,12 +1,5 @@
 package com.raindroid.app.ui.canvas
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -162,11 +155,6 @@ fun InteractiveGridCanvas(
     val tokens = config.themeTokens
     val density = LocalDensity.current
     var ghost by remember { mutableStateOf<DragGhostState?>(null) }
-    val maxStackDepth = GridLayoutReducer.maxStackDepth(config.canvasSpec)
-    var previewPageIndex by remember(config.canvasSpec.activePageIndex, maxStackDepth) {
-        mutableIntStateOf(config.canvasSpec.activePageIndex.coerceIn(0, (maxStackDepth - 1).coerceAtLeast(0)))
-    }
-    var previewPageDirection by remember { mutableIntStateOf(1) }
 
     val containerBg = when (config.containerSurfaceStyle) {
         SurfaceStyle.FRAMELESS -> Color.Transparent
@@ -281,8 +269,6 @@ fun InteractiveGridCanvas(
                             appearance = appearance,
                             liveData = liveData,
                             isSelected = isSelected,
-                            activePageIndex = previewPageIndex,
-                            pageDirection = previewPageDirection,
                             columns = grid.columns,
                             totalRows = grid.totalRows,
                             cellStepXPx = cellStepXPx,
@@ -336,23 +322,6 @@ fun InteractiveGridCanvas(
                         }
                     }
                 }
-
-                if (maxStackDepth > 1) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    GlobalWidgetPagerPreviewBar(
-                        activePage = previewPageIndex,
-                        pageCount = maxStackDepth,
-                        tokens = tokens,
-                        onPrevPage = {
-                            previewPageDirection = -1
-                            previewPageIndex = ((previewPageIndex - 1) % maxStackDepth + maxStackDepth) % maxStackDepth
-                        },
-                        onNextPage = {
-                            previewPageDirection = 1
-                            previewPageIndex = (previewPageIndex + 1) % maxStackDepth
-                        },
-                    )
-                }
             }
         }
 
@@ -390,8 +359,6 @@ private fun DirectManipulationTileBox(
     appearance: ResolvedCardAppearance,
     liveData: CanvasLivePreviewData,
     isSelected: Boolean,
-    activePageIndex: Int,
-    pageDirection: Int,
     columns: Int,
     totalRows: Int,
     cellStepXPx: Float,
@@ -467,36 +434,14 @@ private fun DirectManipulationTileBox(
             .clickable(onClick = onSelect)
             .padding(appearance.density.paddingDp.dp)
 
-        val resolvedModule = tile.effectiveModuleTypeForPage(activePageIndex)
-        if (tile.stackedModules.size > 1) {
-            AnimatedContent(
-                targetState = resolvedModule,
-                transitionSpec = {
-                    val dir = if (pageDirection < 0) -1 else 1
-                    (slideInHorizontally(animationSpec = tween(220)) { w -> dir * w } + fadeIn(tween(220))) togetherWith
-                        (slideOutHorizontally(animationSpec = tween(220)) { w -> -dir * w } + fadeOut(tween(180)))
-                },
-                label = "StackedTilePreview",
-            ) { pageModule ->
-                LiveTilePreviewContent(
-                    tile = tile,
-                    activeModule = pageModule,
-                    slotHeightDp = rect.heightDp,
-                    appearance = appearance,
-                    liveData = liveData,
-                    modifier = cardMod,
-                )
-            }
-        } else {
-            LiveTilePreviewContent(
-                tile = tile,
-                activeModule = resolvedModule,
-                slotHeightDp = rect.heightDp,
-                appearance = appearance,
-                liveData = liveData,
-                modifier = cardMod,
-            )
-        }
+        LiveTilePreviewContent(
+            tile = tile,
+            activeModule = tile.moduleType,
+            slotHeightDp = rect.heightDp,
+            appearance = appearance,
+            liveData = liveData,
+            modifier = cardMod,
+        )
 
         // Home-screen-style draggable edge & corner resize handles straddling outer border (zero text clipping)
         if (isSelected) {
@@ -711,6 +656,36 @@ private fun LiveTilePreviewContent(
         }
 
         when (activeModule) {
+            WidgetModuleType.BENTO_STATUS_BAR -> {
+                val now = LocalDateTime.now()
+                val fmt = if (liveData.preferences.use24HourClock) "HH:mm" else "h:mm a"
+                val timeStr = now.format(DateTimeFormatter.ofPattern(fmt, locale))
+                val tempStr = liveData.weather?.currentTempFormatted(liveData.preferences.weatherUseCelsius) ?: "51°F"
+                val batStr = "${liveData.telemetry.batteryPercent}%"
+                val notifStr = "🔔 ${liveData.notifications.size.coerceAtLeast(4)}"
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(timeStr, tempStr, batStr, notifStr).forEach { chip ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = onSurface.copy(alpha = 0.12f),
+                        ) {
+                            Text(
+                                text = chip,
+                                color = onSurface,
+                                fontFamily = family,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = (10f * scale).sp,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+            }
             WidgetModuleType.CLOCK -> {
                 val now = LocalDateTime.now()
                 val fmt = if (liveData.preferences.use24HourClock) "HH:mm" else "h:mm a"
@@ -1201,13 +1176,46 @@ private fun LiveTilePreviewContent(
                 }
             }
             WidgetModuleType.COMMAND_PILL -> {
-                Text(
-                    text = "Search apps, folders, math…",
-                    color = muted,
-                    fontFamily = family,
-                    fontSize = (11f * scale).sp,
-                    maxLines = 1,
-                )
+                val dockCfg = TileConfigCodec.decodeCommandDock(tile.customConfigJson)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (dockCfg.showSearchPill || dockCfg.dockApps.isEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = onSurface.copy(alpha = 0.10f),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = "Search apps, folders, math…",
+                                color = muted,
+                                fontFamily = family,
+                                fontSize = (11f * scale).sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                    dockCfg.dockApps.take(4).forEach { app ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = accent.copy(alpha = 0.20f),
+                        ) {
+                            Text(
+                                text = app.label.take(4),
+                                color = onSurface,
+                                fontFamily = family,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = (10f * scale).sp,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                }
             }
             WidgetModuleType.WEBHOOK -> {
                 val cfg = TileConfigCodec.decodeWebhook(tile.customConfigJson)
@@ -1229,77 +1237,6 @@ private fun LiveTilePreviewContent(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun GlobalWidgetPagerPreviewBar(
-    activePage: Int,
-    pageCount: Int,
-    tokens: ThemeTokens,
-    onPrevPage: () -> Unit,
-    onNextPage: () -> Unit,
-) {
-    val accent = Color(ColorMath.parseHex(tokens.accentHex, 0xFF38BDF8.toInt()))
-    val border = Color(ColorMath.withAlpha(ColorMath.parseHex(tokens.borderHex, 0xFF334155.toInt()), 0.45f))
-    val bg = Color(ColorMath.withAlpha(ColorMath.parseHex(tokens.backgroundHex, 0xFF0F172A.toInt()), tokens.surfaceAlpha.coerceIn(0.65f, 0.94f)))
-    val onSurface = Color(ColorMath.parseHex(tokens.onSurfaceHex, 0xFFF8FAFC.toInt()))
-    val shape = RoundedCornerShape(tokens.cornerRadiusDp.dp)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(38.dp)
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, border, shape)
-            .padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width = 38.dp, height = 28.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(onSurface.copy(alpha = 0.12f))
-                .clickable(onClick = onPrevPage),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(RainDroidIcons.ChevronLeft),
-                contentDescription = "Previous page",
-                tint = onSurface,
-                modifier = Modifier.size(14.dp),
-            )
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (idx in 0 until pageCount) {
-                Box(
-                    modifier = Modifier
-                        .size(if (idx == activePage) 7.dp else 5.dp)
-                        .clip(CircleShape)
-                        .background(if (idx == activePage) accent else onSurface.copy(alpha = 0.42f)),
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .size(width = 38.dp, height = 28.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(onSurface.copy(alpha = 0.12f))
-                .clickable(onClick = onNextPage),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(RainDroidIcons.ChevronRight),
-                contentDescription = "Next page",
-                tint = onSurface,
-                modifier = Modifier.size(14.dp),
-            )
         }
     }
 }
@@ -1512,6 +1449,7 @@ fun moduleIconRes(type: WidgetModuleType): Int = when (type) {
     WidgetModuleType.BATTERY_DETAIL -> RainDroidIcons.Battery
     WidgetModuleType.FOCUS_TIMER -> RainDroidIcons.SleepTimer
     WidgetModuleType.CUSTOM_BANNER -> RainDroidIcons.SkinPack
+    WidgetModuleType.BENTO_STATUS_BAR -> RainDroidIcons.Widgets
     WidgetModuleType.COMMAND_PILL -> RainDroidIcons.Command
     WidgetModuleType.WEBHOOK -> RainDroidIcons.Webhook
 }

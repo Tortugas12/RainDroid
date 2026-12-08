@@ -1,11 +1,10 @@
 package com.raindroid.app.core.design
 
+import com.raindroid.app.widget.CommandDockTileConfig
 import com.raindroid.app.widget.GridCanvasSpec
 import com.raindroid.app.widget.GridTileSpec
-import com.raindroid.app.widget.QuickDockCardStyle
-import com.raindroid.app.widget.QuickDockTileConfig
+import com.raindroid.app.widget.MediaTileConfig
 import com.raindroid.app.widget.TileConfigCodec
-import com.raindroid.app.widget.WeatherTileConfig
 import com.raindroid.app.widget.WidgetModuleType
 import kotlinx.serialization.Serializable
 
@@ -193,42 +192,13 @@ object BuiltInSkinPacks {
         sampleCanvasSpec = GridCanvasSpec(
             columnsPhone = 4,
             columnsDesktop = 6,
-            minRows = 5,
+            minRows = 4,
             tiles = listOf(
                 GridTileSpec(
-                    id = "fg_clock",
-                    moduleType = WidgetModuleType.CLOCK,
+                    id = "fg_status",
+                    moduleType = WidgetModuleType.BENTO_STATUS_BAR,
                     col = 0,
                     row = 0,
-                    colSpan = 2,
-                    rowSpan = 1,
-                    styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
-                        showHeader = false,
-                        horizontalAlignment = HorizontalAlignChoice.CENTER,
-                    ),
-                ),
-                GridTileSpec(
-                    id = "fg_weather",
-                    moduleType = WidgetModuleType.WEATHER,
-                    col = 2,
-                    row = 0,
-                    colSpan = 2,
-                    rowSpan = 1,
-                    styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
-                        showHeader = false,
-                        horizontalAlignment = HorizontalAlignChoice.CENTER,
-                    ),
-                    customConfigJson = TileConfigCodec.encodeWeather(
-                        WeatherTileConfig(showForecast = false),
-                    ),
-                ),
-                GridTileSpec(
-                    id = "fg_media",
-                    moduleType = WidgetModuleType.MEDIA,
-                    col = 0,
-                    row = 1,
                     colSpan = 4,
                     rowSpan = 1,
                     styleOverride = CardStyleOverride(
@@ -240,42 +210,42 @@ object BuiltInSkinPacks {
                     id = "fg_calendar",
                     moduleType = WidgetModuleType.CALENDAR,
                     col = 0,
-                    row = 2,
+                    row = 1,
                     colSpan = 2,
-                    rowSpan = 1,
-                    styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
-                        showHeader = false,
-                    ),
-                ),
-                GridTileSpec(
-                    id = "fg_battery",
-                    moduleType = WidgetModuleType.BATTERY_DETAIL,
-                    col = 2,
-                    row = 2,
-                    colSpan = 2,
-                    rowSpan = 1,
-                    styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
-                        showHeader = false,
-                    ),
-                ),
-                GridTileSpec(
-                    id = "fg_folder",
-                    moduleType = WidgetModuleType.SMART_FOLDER,
-                    col = 0,
-                    row = 3,
-                    colSpan = 4,
                     rowSpan = 2,
                     styleOverride = CardStyleOverride(
                         surfaceStyle = SurfaceStyle.FROSTED_GLASS,
                         showHeader = false,
                     ),
-                    customConfigJson = TileConfigCodec.encodeQuickDock(
-                        QuickDockTileConfig(
-                            cardStyle = QuickDockCardStyle.LAUNCHER_STRIP,
-                            maxSlots = 4,
-                        ),
+                ),
+                GridTileSpec(
+                    id = "fg_media",
+                    moduleType = WidgetModuleType.MEDIA,
+                    col = 2,
+                    row = 1,
+                    colSpan = 2,
+                    rowSpan = 2,
+                    styleOverride = CardStyleOverride(
+                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+                        showHeader = false,
+                    ),
+                    customConfigJson = TileConfigCodec.encodeMedia(
+                        MediaTileConfig(showBlurredArtworkBackdrop = true),
+                    ),
+                ),
+                GridTileSpec(
+                    id = "fg_command_dock",
+                    moduleType = WidgetModuleType.COMMAND_PILL,
+                    col = 0,
+                    row = 3,
+                    colSpan = 4,
+                    rowSpan = 1,
+                    styleOverride = CardStyleOverride(
+                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+                        showHeader = false,
+                    ),
+                    customConfigJson = TileConfigCodec.encodeCommandDock(
+                        CommandDockTileConfig(showSearchPill = true),
                     ),
                 ),
             ),

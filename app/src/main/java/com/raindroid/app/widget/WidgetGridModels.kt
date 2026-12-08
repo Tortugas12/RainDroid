@@ -398,6 +398,7 @@ object GridLayoutReducer {
         newColSpan: Int,
         newRowSpan: Int,
         newCol: Int? = null,
+        newRow: Int? = null,
         isDesktop: Boolean = false,
     ): GridCanvasSpec {
         val cols = effectiveColumns(spec, isDesktop)
@@ -405,6 +406,7 @@ object GridLayoutReducer {
         val resized = clampTile(
             current.copy(
                 col = newCol ?: current.col,
+                row = newRow ?: current.row,
                 colSpan = newColSpan,
                 rowSpan = newRowSpan,
             ),
@@ -588,7 +590,7 @@ object GridLayoutReducer {
         for (tile in others.sortedWith(compareBy({ it.row }, { it.col }, { it.id }))) {
             val clamped = clampTile(tile, columns)
             val placed = if (settled.any { overlaps(it, clamped) }) {
-                findFirstFreePlacement(settled, clamped, columns)
+                findFreePlacementAtOrBelow(settled, clamped, columns, minRow = clamped.row)
             } else {
                 clamped
             }
@@ -598,6 +600,32 @@ object GridLayoutReducer {
         return result
     }
 
+    private fun findFreePlacementAtOrBelow(
+        existing: List<GridTileSpec>,
+        candidate: GridTileSpec,
+        columns: Int,
+        minRow: Int,
+    ): GridTileSpec {
+        val clamped = clampTile(candidate, columns)
+        val maxCol = (columns - clamped.colSpan).coerceAtLeast(0)
+        val maxRow = (MAX_ROWS - clamped.rowSpan).coerceAtLeast(0)
+        val startRow = minRow.coerceIn(0, maxRow)
+        for (r in startRow..maxRow) {
+            val preferred = clamped.copy(col = clamped.col.coerceIn(0, maxCol), row = r)
+            if (existing.none { overlaps(it, preferred) }) {
+                return preferred
+            }
+            for (c in 0..maxCol) {
+                if (c == preferred.col) continue
+                val probe = clamped.copy(col = c, row = r)
+                if (existing.none { overlaps(it, probe) }) {
+                    return probe
+                }
+            }
+        }
+        return findFirstFreePlacement(existing, clamped, columns)
+    }
+
     private fun findFirstFreePlacement(
         existing: List<GridTileSpec>,
         candidate: GridTileSpec,
@@ -605,7 +633,8 @@ object GridLayoutReducer {
     ): GridTileSpec {
         val clamped = clampTile(candidate, columns)
         val maxCol = (columns - clamped.colSpan).coerceAtLeast(0)
-        for (r in 0..MAX_ROWS) {
+        val maxRow = (MAX_ROWS - clamped.rowSpan).coerceAtLeast(0)
+        for (r in 0..maxRow) {
             for (c in 0..maxCol) {
                 val probe = clamped.copy(col = c, row = r)
                 if (existing.none { overlaps(it, probe) }) {
@@ -613,7 +642,7 @@ object GridLayoutReducer {
                 }
             }
         }
-        val bottomRow = existing.maxOfOrNull { it.row + it.rowSpan } ?: 0
+        val bottomRow = (existing.maxOfOrNull { it.row + it.rowSpan } ?: 0).coerceAtMost(maxRow)
         return clamped.copy(col = 0, row = bottomRow)
     }
 }

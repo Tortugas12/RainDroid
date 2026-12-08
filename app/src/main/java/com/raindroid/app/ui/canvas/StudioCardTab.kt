@@ -63,6 +63,7 @@ import com.raindroid.app.widget.WidgetModuleType
 fun StudioCardTab(
     config: DecodedWidgetConfig,
     tile: GridTileSpec?,
+    isDesktopGrid: Boolean,
     folders: List<SmartFolderEntity>,
     allFolderItems: List<DeckFolderItemEntity>,
     installedApps: List<InstalledAppInfo>,
@@ -100,13 +101,20 @@ fun StudioCardTab(
             }
             Spacer(modifier = Modifier.weight(1f))
             IconButton(onClick = {
-                val (nextSpec, newId) = GridLayoutReducer.duplicateTile(config.canvasSpec, tile.id, isDesktop = false)
+                val (nextSpec, newId) = GridLayoutReducer.duplicateTile(config.canvasSpec, tile.id, isDesktop = isDesktopGrid)
                 onUpdateConfig(config.copy(canvasSpec = nextSpec)); onSelectTile(newId)
             }) { Icon(painter = painterResource(RainDroidIcons.Copy), contentDescription = "Duplicate Card", modifier = Modifier.size(18.dp)) }
             IconButton(onClick = {
                 onUpdateConfig(config.copy(canvasSpec = GridLayoutReducer.removeTile(config.canvasSpec, tile.id))); onSelectTile(null)
             }) { Icon(painter = painterResource(RainDroidIcons.Delete), contentDescription = "Delete Card", modifier = Modifier.size(18.dp)) }
         }
+
+        StudioCardResizeControls(
+            tile = tile, maxColumns = GridLayoutReducer.effectiveColumns(config.canvasSpec, isDesktopGrid),
+            onResize = { nextCols, nextRows ->
+                onUpdateConfig(config.copy(canvasSpec = GridLayoutReducer.resizeTile(spec = config.canvasSpec, tileId = tile.id, newColSpan = nextCols, newRowSpan = nextRows, newCol = tile.col, newRow = tile.row, isDesktop = isDesktopGrid)))
+            },
+        )
 
         CardContentSection(tile, folders, allFolderItems, installedApps, appsLoading, updateData, { onCreateFolder(it, tile.id) }, onAddAppToFolder, onReorderFolderItem, onRemoveFolderItem)
 
@@ -252,7 +260,7 @@ private fun CardContentSection(
             }
             OutlinedTextField(value = cfg.pingUrl, onValueChange = { updateData(TileConfigCodec.encodeWebhook(cfg.copy(pingUrl = it)), null, false) }, label = { Text("Health Ping URL (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         }
-        else -> Text("Live data card — drag edges on the preview to resize.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> Text("Live data card — resize above or drag any edge handle on the preview.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

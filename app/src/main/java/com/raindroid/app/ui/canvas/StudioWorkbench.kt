@@ -89,6 +89,7 @@ fun DashboardStudioScreen(
     var cachedWeather by remember { mutableStateOf<WeatherSnapshot?>(null) }
     var installedApps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
     var appsLoading by remember { mutableStateOf(true) }
+    var isCanvasManipulating by remember { mutableStateOf(false) }
 
     val prefs by container.preferencesRepository.preferencesFlow.collectAsState(initial = AppPreferencesSnapshot())
     val mediaTrack by container.mediaPlaybackController.state.collectAsState()
@@ -144,15 +145,32 @@ fun DashboardStudioScreen(
             val liveData = CanvasLivePreviewData(prefs, cachedWeather, mediaTrack, telemetry, calEvents, rawNotifs, notes, folders, allFolderItems)
             val wallpaper = SimulatedWallpaper.entries[selectedWallpaperIdx % SimulatedWallpaper.entries.size]
             val canvasPane: @Composable (Modifier) -> Unit = { paneMod ->
-                Column(modifier = paneMod.verticalScroll(rememberScrollState()).padding(12.dp)) {
+                Column(
+                    modifier = paneMod
+                        .verticalScroll(rememberScrollState(), enabled = !isCanvasManipulating)
+                        .padding(12.dp),
+                ) {
                     InteractiveGridCanvas(
                         config = cfg, liveData = liveData, wallpaper = wallpaper, selectedTileId = selectedTileId, isDesktopGrid = isWideScreen,
                         onSelectTile = { id -> selectedTileId = id; if (id != null) selectedTab = StudioWorkbenchTab.CARD },
                         onTapEmptyCell = { col, row -> pendingCellTarget = col to row; cardGalleryOpen = true },
                         onMoveTileAbsolute = { id, col, row -> dashboardConfig = cfg.copy(canvasSpec = GridLayoutReducer.moveTile(cfg.canvasSpec, id, col, row, isWideScreen)) },
-                        onResizeTileAbsolute = { id, col, cSpan, rSpan -> dashboardConfig = cfg.copy(canvasSpec = GridLayoutReducer.resizeTile(cfg.canvasSpec, id, col, cSpan, rSpan, isWideScreen)) },
+                        onResizeTileAbsolute = { id, col, row, cSpan, rSpan ->
+                            dashboardConfig = cfg.copy(
+                                canvasSpec = GridLayoutReducer.resizeTile(
+                                    spec = cfg.canvasSpec,
+                                    tileId = id,
+                                    newColSpan = cSpan,
+                                    newRowSpan = rSpan,
+                                    newCol = col,
+                                    newRow = row,
+                                    isDesktop = isWideScreen,
+                                ),
+                            )
+                        },
                         onAddRow = { dashboardConfig = cfg.copy(canvasSpec = GridLayoutReducer.growRows(cfg.canvasSpec, 1)) },
                         onTrimRow = { dashboardConfig = cfg.copy(canvasSpec = GridLayoutReducer.trimEmptyBottomRows(cfg.canvasSpec)) },
+                        onManipulationActiveChanged = { isCanvasManipulating = it },
                     )
                 }
             }
@@ -179,7 +197,7 @@ fun DashboardStudioScreen(
                             )
                             StudioWorkbenchTab.THEME -> StudioThemeTab(cfg, { dashboardConfig = it }, { customThemeDialogOpen = true })
                             StudioWorkbenchTab.CARD -> StudioCardTab(
-                                config = cfg, tile = cfg.canvasSpec.tiles.firstOrNull { it.id == selectedTileId },
+                                config = cfg, tile = cfg.canvasSpec.tiles.firstOrNull { it.id == selectedTileId }, isDesktopGrid = isWideScreen,
                                 folders = folders, allFolderItems = allFolderItems, installedApps = installedApps, appsLoading = appsLoading,
                                 onUpdateConfig = { dashboardConfig = it }, onSelectTile = { selectedTileId = it },
                                 onOpenAddCard = { pendingCellTarget = null; cardGalleryOpen = true },

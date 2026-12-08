@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,11 +29,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +54,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.HorizontalAlignChoice
 import com.raindroid.app.core.design.MeterStyle
@@ -118,9 +120,7 @@ data class CanvasLivePreviewData(
     val folderItems: List<DeckFolderItemEntity> = emptyList(),
 )
 
-private enum class ResizeEdge { RIGHT, BOTTOM, LEFT, BOTTOM_RIGHT }
-
-private data class DragGhostState(
+internal data class DragGhostState(
     val tileId: String,
     val col: Int,
     val row: Int,
@@ -133,8 +133,8 @@ private data class DragGhostState(
  * True 2D Direct-Manipulation Visual Grid Canvas backed by GridGeometryCalculator.
  * Features:
  * - Guaranteed pixel-identical heights for sibling cards and true rowSpan > 1 heights
- * - Home-screen-style draggable edge & corner resize handles (Right, Bottom, Left, Bottom-Right)
- * - Direct drag-to-move on tile body with translucent snap-ghost outline & colSpan×rowSpan badge
+ * - Home-screen-style draggable edge & corner resize handles (Top, Bottom, Left, Right, Bottom-Right)
+ * - Direct drag-to-move on selected tile body (long-press on unselected) with translucent snap-ghost outline & colSpan×rowSpan badge
  * - Interactive empty '+' cells + '+ Add Row' / '- Trim Row' bottom strip
  */
 @Composable
@@ -147,10 +147,11 @@ fun InteractiveGridCanvas(
     onSelectTile: (String?) -> Unit,
     onTapEmptyCell: (col: Int, row: Int) -> Unit,
     onMoveTileAbsolute: (tileId: String, targetCol: Int, targetRow: Int) -> Unit,
-    onResizeTileAbsolute: (tileId: String, newCol: Int, newColSpan: Int, newRowSpan: Int) -> Unit,
+    onResizeTileAbsolute: (tileId: String, newCol: Int, newRow: Int, newColSpan: Int, newRowSpan: Int) -> Unit,
     onAddRow: () -> Unit,
     onTrimRow: () -> Unit,
     modifier: Modifier = Modifier,
+    onManipulationActiveChanged: (Boolean) -> Unit = {},
 ) {
     val tokens = config.themeTokens
     val density = LocalDensity.current
@@ -262,14 +263,31 @@ fun InteractiveGridCanvas(
                             cellStepXPx = cellStepXPx,
                             cellStepYPx = cellStepYPx,
                             onSelect = { onSelectTile(tile.id) },
+                            onManipulationActiveChanged = onManipulationActiveChanged,
                             onGhostChanged = { ghost = it },
                             onCommitMove = { c, r ->
                                 ghost = null
                                 onMoveTileAbsolute(tile.id, c, r)
                             },
-                            onCommitResize = { newCol, newColSpan, newRowSpan ->
+                        )
+                    }
+
+                    // 2b. Unclipped 44dp 4-edge + corner resize handles rendered above all tiles
+                    grid.tiles.firstOrNull { it.tile.id == selectedTileId }?.let { selected ->
+                        SelectedTileResizeOverlay(
+                            tile = selected.tile,
+                            rect = selected.rect,
+                            gridWidthDp = this@BoxWithConstraints.maxWidth.value,
+                            gridHeightDp = grid.totalHeightDp,
+                            columns = grid.columns,
+                            cellStepXPx = cellStepXPx,
+                            cellStepYPx = cellStepYPx,
+                            accent = accentColor,
+                            onManipulationActiveChanged = onManipulationActiveChanged,
+                            onGhostChanged = { ghost = it },
+                            onCommitResize = { newCol, newRow, newColSpan, newRowSpan ->
                                 ghost = null
-                                onResizeTileAbsolute(tile.id, newCol, newColSpan, newRowSpan)
+                                onResizeTileAbsolute(selected.tile.id, newCol, newRow, newColSpan, newRowSpan)
                             },
                         )
                     }
@@ -352,70 +370,105 @@ private fun DirectManipulationTileBox(
     cellStepXPx: Float,
     cellStepYPx: Float,
     onSelect: () -> Unit,
+    onManipulationActiveChanged: (Boolean) -> Unit,
     onGhostChanged: (DragGhostState?) -> Unit,
     onCommitMove: (Int, Int) -> Unit,
-    onCommitResize: (Int, Int, Int) -> Unit,
 ) {
     val shape = RoundedCornerShape(appearance.cornerRadiusDp.dp)
     val isFrameless = appearance.surfaceStyle == SurfaceStyle.FRAMELESS
     val accent = Color(appearance.accentArgb)
 
+    val latestTile by rememberUpdatedState(tile)
+    val latestColumns by rememberUpdatedState(columns)
+    val latestStepX by rememberUpdatedState(cellStepXPx)
+    val latestStepY by rememberUpdatedState(cellStepYPx)
+    val latestSelect by rememberUpdatedState(onSelect)
+    val latestManipulation by rememberUpdatedState(onManipulationActiveChanged)
+    val latestGhost by rememberUpdatedState(onGhostChanged)
+    val latestCommitMove by rememberUpdatedState(onCommitMove)
+
     var moveAccumX by remember(tile.id) { mutableFloatStateOf(0f) }
     var moveAccumY by remember(tile.id) { mutableFloatStateOf(0f) }
+
+    DisposableEffect(tile.id) {
+        onDispose { latestManipulation(false) }
+    }
 
     Box(
         modifier = Modifier
             .offset(x = rect.xDp.dp, y = rect.yDp.dp)
             .size(width = rect.widthDp.dp, height = rect.heightDp.dp),
     ) {
-        // Card surface + Drag-to-move on body
+        val dragModifier = Modifier.pointerInput(tile.id, isSelected, totalRows) {
+            val handleStart = {
+                val t = latestTile
+                latestSelect()
+                moveAccumX = 0f
+                moveAccumY = 0f
+                latestManipulation(true)
+                latestGhost(DragGhostState(t.id, t.col, t.row, t.colSpan, t.rowSpan, false))
+            }
+            val handleCancel = {
+                latestManipulation(false)
+                latestGhost(null)
+            }
+            val handleEnd = {
+                val t = latestTile
+                val dCol = (moveAccumX / latestStepX).roundToInt()
+                val dRow = (moveAccumY / latestStepY).roundToInt()
+                val nextCol = (t.col + dCol).coerceIn(0, (latestColumns - t.colSpan).coerceAtLeast(0))
+                val nextRow = (t.row + dRow).coerceIn(0, (GridLayoutReducer.MAX_ROWS - t.rowSpan).coerceAtLeast(0))
+                latestManipulation(false)
+                latestCommitMove(nextCol, nextRow)
+            }
+            val handleDrag: (Float, Float) -> Unit = { dx, dy ->
+                moveAccumX += dx
+                moveAccumY += dy
+                val t = latestTile
+                val dCol = (moveAccumX / latestStepX).roundToInt()
+                val dRow = (moveAccumY / latestStepY).roundToInt()
+                val nextCol = (t.col + dCol).coerceIn(0, (latestColumns - t.colSpan).coerceAtLeast(0))
+                val nextRow = (t.row + dRow).coerceIn(0, (GridLayoutReducer.MAX_ROWS - t.rowSpan).coerceAtLeast(0))
+                latestGhost(DragGhostState(t.id, nextCol, nextRow, t.colSpan, t.rowSpan, false))
+            }
+            if (isSelected) {
+                detectDragGestures(
+                    onDragStart = { handleStart() },
+                    onDragCancel = handleCancel,
+                    onDragEnd = handleEnd,
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        handleDrag(dragAmount.x, dragAmount.y)
+                    },
+                )
+            } else {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { handleStart() },
+                    onDragCancel = handleCancel,
+                    onDragEnd = handleEnd,
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        handleDrag(dragAmount.x, dragAmount.y)
+                    },
+                )
+            }
+        }
+
         val cardMod = Modifier
             .fillMaxSize()
             .clip(shape)
-            .let { m ->
-                if (isFrameless) m else m.background(Color(appearance.backgroundArgb))
-            }
+            .let { m -> if (isFrameless) m else m.background(Color(appearance.backgroundArgb)) }
             .let { m ->
                 when {
                     isSelected -> m.border(BorderStroke(2.dp, accent), shape)
                     !isFrameless && appearance.borderWidthDp > 0f && appearance.borderArgb != 0 -> {
                         val rimArgb = ColorMath.blendArgb(appearance.borderArgb, 0xFFFFFFFF.toInt(), 0.24f)
-                        m.border(
-                            BorderStroke(1.dp, Color(ColorMath.withAlpha(rimArgb, 0.48f))),
-                            shape,
-                        )
+                        m.border(BorderStroke(1.dp, Color(ColorMath.withAlpha(rimArgb, 0.48f))), shape)
                     }
                     else -> m
                 }
             }
-            .pointerInput(tile.id, tile.col, tile.row, columns, totalRows) {
-                detectDragGestures(
-                    onDragStart = {
-                        onSelect()
-                        moveAccumX = 0f
-                        moveAccumY = 0f
-                        onGhostChanged(DragGhostState(tile.id, tile.col, tile.row, tile.colSpan, tile.rowSpan, false))
-                    },
-                    onDragCancel = { onGhostChanged(null) },
-                    onDragEnd = {
-                        val dCol = (moveAccumX / cellStepXPx).roundToInt()
-                        val dRow = (moveAccumY / cellStepYPx).roundToInt()
-                        val nextCol = (tile.col + dCol).coerceIn(0, (columns - tile.colSpan).coerceAtLeast(0))
-                        val nextRow = (tile.row + dRow).coerceIn(0, (GridLayoutReducer.MAX_ROWS - tile.rowSpan).coerceAtLeast(0))
-                        onCommitMove(nextCol, nextRow)
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        moveAccumX += dragAmount.x
-                        moveAccumY += dragAmount.y
-                        val dCol = (moveAccumX / cellStepXPx).roundToInt()
-                        val dRow = (moveAccumY / cellStepYPx).roundToInt()
-                        val nextCol = (tile.col + dCol).coerceIn(0, (columns - tile.colSpan).coerceAtLeast(0))
-                        val nextRow = (tile.row + dRow).coerceIn(0, (GridLayoutReducer.MAX_ROWS - tile.rowSpan).coerceAtLeast(0))
-                        onGhostChanged(DragGhostState(tile.id, nextCol, nextRow, tile.colSpan, tile.rowSpan, false))
-                    },
-                )
-            }
+            .then(dragModifier)
             .clickable(onClick = onSelect)
             .padding(appearance.density.paddingDp.dp)
 
@@ -426,158 +479,6 @@ private fun DirectManipulationTileBox(
             appearance = appearance,
             liveData = liveData,
             modifier = cardMod,
-        )
-
-        // Home-screen-style draggable edge & corner resize handles straddling outer border (zero text clipping)
-        if (isSelected) {
-            ResizeDragHandle(
-                edge = ResizeEdge.RIGHT,
-                tile = tile,
-                columns = columns,
-                cellStepXPx = cellStepXPx,
-                cellStepYPx = cellStepYPx,
-                accent = accent,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .offset(x = 6.dp)
-                    .zIndex(3f)
-                    .size(28.dp),
-                onGhostChanged = onGhostChanged,
-                onCommitResize = onCommitResize,
-            )
-            ResizeDragHandle(
-                edge = ResizeEdge.LEFT,
-                tile = tile,
-                columns = columns,
-                cellStepXPx = cellStepXPx,
-                cellStepYPx = cellStepYPx,
-                accent = accent,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset(x = (-6).dp)
-                    .zIndex(3f)
-                    .size(28.dp),
-                onGhostChanged = onGhostChanged,
-                onCommitResize = onCommitResize,
-            )
-            ResizeDragHandle(
-                edge = ResizeEdge.BOTTOM,
-                tile = tile,
-                columns = columns,
-                cellStepXPx = cellStepXPx,
-                cellStepYPx = cellStepYPx,
-                accent = accent,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .offset(y = 6.dp)
-                    .zIndex(3f)
-                    .size(28.dp),
-                onGhostChanged = onGhostChanged,
-                onCommitResize = onCommitResize,
-            )
-            ResizeDragHandle(
-                edge = ResizeEdge.BOTTOM_RIGHT,
-                tile = tile,
-                columns = columns,
-                cellStepXPx = cellStepXPx,
-                cellStepYPx = cellStepYPx,
-                accent = accent,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .offset(x = 6.dp, y = 6.dp)
-                    .zIndex(3f)
-                    .size(28.dp),
-                onGhostChanged = onGhostChanged,
-                onCommitResize = onCommitResize,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ResizeDragHandle(
-    edge: ResizeEdge,
-    tile: GridTileSpec,
-    columns: Int,
-    cellStepXPx: Float,
-    cellStepYPx: Float,
-    accent: Color,
-    modifier: Modifier,
-    onGhostChanged: (DragGhostState?) -> Unit,
-    onCommitResize: (newCol: Int, newColSpan: Int, newRowSpan: Int) -> Unit,
-) {
-    var accumX by remember(tile.id, edge) { mutableFloatStateOf(0f) }
-    var accumY by remember(tile.id, edge) { mutableFloatStateOf(0f) }
-
-    fun computeTarget(): Triple<Int, Int, Int> {
-        val dCols = (accumX / cellStepXPx).roundToInt()
-        val dRows = (accumY / cellStepYPx).roundToInt()
-        return when (edge) {
-            ResizeEdge.RIGHT -> {
-                val maxSpan = (columns - tile.col).coerceAtLeast(1)
-                Triple(tile.col, (tile.colSpan + dCols).coerceIn(1, maxSpan), tile.rowSpan)
-            }
-            ResizeEdge.LEFT -> {
-                val rightEdge = tile.col + tile.colSpan
-                val nextCol = (tile.col + dCols).coerceIn(0, rightEdge - 1)
-                val nextSpan = (rightEdge - nextCol).coerceIn(1, columns)
-                Triple(nextCol, nextSpan, tile.rowSpan)
-            }
-            ResizeEdge.BOTTOM -> {
-                Triple(tile.col, tile.colSpan, (tile.rowSpan + dRows).coerceIn(1, 4))
-            }
-            ResizeEdge.BOTTOM_RIGHT -> {
-                val maxSpan = (columns - tile.col).coerceAtLeast(1)
-                Triple(
-                    tile.col,
-                    (tile.colSpan + dCols).coerceIn(1, maxSpan),
-                    (tile.rowSpan + dRows).coerceIn(1, 4),
-                )
-            }
-        }
-    }
-
-    Box(
-        modifier = modifier.pointerInput(tile.id, tile.col, tile.row, tile.colSpan, tile.rowSpan, edge) {
-            detectDragGestures(
-                onDragStart = {
-                    accumX = 0f
-                    accumY = 0f
-                    onGhostChanged(DragGhostState(tile.id, tile.col, tile.row, tile.colSpan, tile.rowSpan, true))
-                },
-                onDragCancel = { onGhostChanged(null) },
-                onDragEnd = {
-                    val (nextCol, nextColSpan, nextRowSpan) = computeTarget()
-                    onCommitResize(nextCol, nextColSpan, nextRowSpan)
-                },
-                onDrag = { change, dragAmount ->
-                    change.consume()
-                    accumX += dragAmount.x
-                    accumY += dragAmount.y
-                    val (nextCol, nextColSpan, nextRowSpan) = computeTarget()
-                    onGhostChanged(DragGhostState(tile.id, nextCol, tile.row, nextColSpan, nextRowSpan, true))
-                },
-            )
-        },
-        contentAlignment = Alignment.Center,
-    ) {
-        val pillShape = if (edge == ResizeEdge.BOTTOM_RIGHT) CircleShape else RoundedCornerShape(4.dp)
-        val dotW = when (edge) {
-            ResizeEdge.BOTTOM -> 18.dp
-            ResizeEdge.BOTTOM_RIGHT -> 12.dp
-            else -> 6.dp
-        }
-        val dotH = when (edge) {
-            ResizeEdge.RIGHT, ResizeEdge.LEFT -> 18.dp
-            ResizeEdge.BOTTOM_RIGHT -> 12.dp
-            else -> 6.dp
-        }
-        Box(
-            modifier = Modifier
-                .size(width = dotW, height = dotH)
-                .clip(pillShape)
-                .background(accent)
-                .border(1.dp, Color.White, pillShape),
         )
     }
 }

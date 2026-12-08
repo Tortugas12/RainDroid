@@ -2,6 +2,24 @@
 
 All notable changes to **RainDroid** will be documented in this file.
 
+## [2.3.0] - 2026-12-07 (`rev_07`)
+### Added
+- **Bento Launchpad Default & `BentoStatusBarGlanceTile`**:
+  - Added `WidgetModuleType.BENTO_STATUS_BAR` (compact clock & date with tappable Weather, Battery, and unread Notifications badge pills) and `BuiltInWidgetTemplates.bentoLaunchpad` as the new default `FULL_DECK` / `frostedGlassDeck` layout.
+- **Direct 4-App Dock Picker & 1-Screen Quick Setup (`BentoQuickSetupSheet`, `CommandDockTileConfig`)**:
+  - Upgraded `CommandPillTile` to render a sleek Search / Command pill alongside up to 4 fixed-size direct-launch app icons configured directly in `BentoQuickSetupSheet` or `StyleStudioSheet` (no Smart Folder detour required).
+  - Added a Quick Setup / Layout Editor mode toggle in `WidgetCanvasActivity` while preserving full drag-to-rearrange and edge-handle resize support.
+- **Continuous Dynamic Scaling (`TileMetrics`) & Instant Direct-Intent Launches (`WidgetDirectIntents`)**:
+  - Added `TileMetrics` continuous inner-dimension scaling (`scaleFactor`, `maxListRows`, `fitGaugeSizeDp`, `fitDockIconCount`) so every card adapts uniformly without clipping at any size.
+  - Switched all popup and app-launch widget taps to direct `actionStartActivity` (`PendingIntent.getActivity`), eliminating Broadcast → Coroutine tap lag on One UI.
+
+### Changed & Fixed
+- **Removed Complex Card Stacking & Bottom Pager**: Eliminated `GlobalWidgetPagerDock` and stacked-slot editor clutter while keeping legacy JSON fields backward-compatible.
+- **Top-Aligned Notifications & Concept 2 Agenda**: Fixed `NotificationsGlanceTile` vertical alignment (`Alignment.Top`) and upgraded `CalendarGlanceTile` with tinted date pill badges and dynamic row budgets.
+- **Aspect-Aware Media Card**: Added square/tall Bento layout (blurred album backdrop, top art, title/Play row, bottom progress bar) and wide full-transport layout (Prev / Play-Pause / Next + progress bar), eliminating dead space.
+- **Clip-Proof Weather, Battery, Telemetry & Quick Dock**: Gated Weather's 3-day forecast on vertical budget, scaled Battery ring and short status text to prevent truncation, dynamically sized Telemetry circular gauges with non-truncating fallbacks, and replaced `FolderGlanceTile` `defaultWeight()` stretching with fixed-size app icon tiles.
+- **App Version Increment**: Bumped `versionCode = 7` and `versionName = "2.3.0"`.
+
 ## [2.1.0] - 2026-12-07 (`rev_05`)
 ### Fixed (Root-Cause Engineering Fixes)
 - **Instant Reactive Glance Widget Updates (`RainDroidGlanceWidget`, `Daos`, `WidgetConfigRepository`, `WidgetSyncCoordinator`, `WidgetReceivers`, `RainNotificationListenerService`)**:

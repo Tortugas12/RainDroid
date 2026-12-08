@@ -1,17 +1,17 @@
 package com.raindroid.app.widget.modules
 
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
-import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.LinearProgressIndicator
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -31,8 +31,8 @@ import com.raindroid.app.core.design.MeterStyle
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.data.repo.DeviceTelemetrySnapshot
-import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
-import com.raindroid.app.widget.WidgetActionKeys
+import com.raindroid.app.widget.TileSizeClass
+import com.raindroid.app.widget.WidgetDirectIntents
 import com.raindroid.app.widget.WidgetModuleType
 
 @Composable
@@ -44,19 +44,23 @@ fun TelemetryGlanceTile(
     storageGaugeBitmap: Bitmap?,
     appWidgetId: Int,
     tileId: String,
+    sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
+    appContext: Context? = null,
     modifier: GlanceModifier = GlanceModifier,
 ) {
+    val metrics = sizeClass.metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
+    val gaugeDp = metrics.fitGaugeSizeDp(count = 3, gapDp = 6f, minDp = 34f, maxDp = 58f).dp
+
     RainGlanceTileContainer(
         appearance = appearance,
         defaultTitle = "Telemetry · ${telemetry.networkLabel}",
         iconRes = RainDroidIcons.Ram,
         modifier = modifier.clickable(
-            actionRunCallback<OpenCardDetailPopupActionCallback>(
-                actionParametersOf(
-                    WidgetActionKeys.MODULE_TYPE to WidgetModuleType.TELEMETRY.name,
-                    WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
-                    WidgetActionKeys.TILE_ID to tileId,
-                ),
+            WidgetDirectIntents.openCardDetail(
+                appContext = appContext,
+                moduleType = WidgetModuleType.TELEMETRY,
+                appWidgetId = appWidgetId,
+                tileId = tileId,
             ),
         ),
     ) {
@@ -68,19 +72,25 @@ fun TelemetryGlanceTile(
                 ) {
                     GaugeSlot(
                         bitmap = batteryGaugeBitmap,
-                        fallbackLabel = "BAT ${telemetry.batteryPercent}%",
+                        shortLabel = "BAT",
+                        percent = telemetry.batteryPercent,
+                        gaugeDp = gaugeDp,
                         appearance = appearance,
                         modifier = GlanceModifier.defaultWeight(),
                     )
                     GaugeSlot(
                         bitmap = ramGaugeBitmap,
-                        fallbackLabel = "RAM ${telemetry.ramUsedPercent}%",
+                        shortLabel = "RAM",
+                        percent = telemetry.ramUsedPercent,
+                        gaugeDp = gaugeDp,
                         appearance = appearance,
                         modifier = GlanceModifier.defaultWeight(),
                     )
                     GaugeSlot(
                         bitmap = storageGaugeBitmap,
-                        fallbackLabel = "DSK ${telemetry.storageUsedPercent}%",
+                        shortLabel = "DSK",
+                        percent = telemetry.storageUsedPercent,
+                        gaugeDp = gaugeDp,
                         appearance = appearance,
                         modifier = GlanceModifier.defaultWeight(),
                     )
@@ -121,7 +131,9 @@ fun TelemetryGlanceTile(
 @Composable
 private fun GaugeSlot(
     bitmap: Bitmap?,
-    fallbackLabel: String,
+    shortLabel: String,
+    percent: Int,
+    gaugeDp: Dp,
     appearance: ResolvedCardAppearance,
     modifier: GlanceModifier,
 ) {
@@ -132,16 +144,26 @@ private fun GaugeSlot(
         if (bitmap != null && !bitmap.isRecycled) {
             Image(
                 provider = ImageProvider(bitmap),
-                contentDescription = fallbackLabel,
-                modifier = GlanceModifier.size(56.dp),
+                contentDescription = "$shortLabel $percent%",
+                modifier = GlanceModifier.size(gaugeDp),
             )
         } else {
             Text(
-                text = fallbackLabel,
+                text = shortLabel,
+                maxLines = 1,
+                style = TextStyle(
+                    color = appearance.mutedTextArgb.toGlanceColorProvider(),
+                    fontSize = (9.5f * appearance.textScale.multiplier).sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                ),
+            )
+            Text(
+                text = "$percent%",
                 maxLines = 1,
                 style = TextStyle(
                     color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                    fontSize = (11f * appearance.textScale.multiplier).sp,
+                    fontSize = (12f * appearance.textScale.multiplier).sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                 ),

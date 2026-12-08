@@ -54,6 +54,13 @@ enum class WidgetModuleType(
     TELEMETRY("System Telemetry", "Battery, RAM & Storage meters (bars, rings, pills)", ModuleCategory.SYSTEM_HUD, 4, 1),
     BATTERY_DETAIL("Battery Ring", "Focused circular battery gauge with charging status", ModuleCategory.SYSTEM_HUD, 2, 1),
     CUSTOM_BANNER("Custom Banner", "Bespoke Rainmeter headline, quote, or status motto", ModuleCategory.SYSTEM_HUD, 4, 1),
+    BENTO_STATUS_BAR(
+        "Bento Status Bar",
+        "Compact clock & date with tappable weather, battery, and notification badges",
+        ModuleCategory.SYSTEM_HUD,
+        4,
+        1,
+    ),
 }
 
 @Serializable
@@ -94,6 +101,19 @@ data class WeatherTileConfig(
 @Serializable
 data class MediaTileConfig(
     val showBlurredArtworkBackdrop: Boolean = false,
+)
+
+@Serializable
+data class PinnedDockApp(
+    val packageName: String,
+    val activityName: String = "",
+    val label: String,
+)
+
+@Serializable
+data class CommandDockTileConfig(
+    val showSearchPill: Boolean = true,
+    val dockApps: List<PinnedDockApp> = emptyList(),
 )
 
 @Serializable
@@ -147,6 +167,12 @@ object TileConfigCodec {
             ?: WebhookTileConfig()
 
     fun encodeWebhook(cfg: WebhookTileConfig): String = json.encodeToString(cfg)
+
+    fun decodeCommandDock(raw: String?): CommandDockTileConfig =
+        raw?.let { runCatching { json.decodeFromString<CommandDockTileConfig>(it) }.getOrNull() }
+            ?: CommandDockTileConfig()
+
+    fun encodeCommandDock(cfg: CommandDockTileConfig): String = json.encodeToString(cfg)
 }
 
 @Serializable

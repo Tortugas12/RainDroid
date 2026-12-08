@@ -1,5 +1,6 @@
 package com.raindroid.app.widget.modules
 
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -35,15 +36,14 @@ import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.data.db.DeckItemType
 import com.raindroid.app.data.db.FolderPresentationMode
-import com.raindroid.app.widget.LaunchAppActionCallback
 import com.raindroid.app.widget.OpenShortcutActionCallback
-import com.raindroid.app.widget.OpenSmartFolderPopupActionCallback
 import com.raindroid.app.widget.QuickDockCardStyle
 import com.raindroid.app.widget.QuickDockTileConfig
 import com.raindroid.app.widget.TileSizeClass
 import com.raindroid.app.widget.ToggleInlineFolderActionCallback
 import com.raindroid.app.widget.WidgetActionKeys
 import com.raindroid.app.widget.WidgetBitmapMemory
+import com.raindroid.app.widget.WidgetDirectIntents
 
 data class GlanceFolderItemDisplay(
     val itemId: String,
@@ -73,8 +73,10 @@ fun FolderGlanceTile(
     expandedFolderId: String?,
     appIcons: Map<String, Bitmap>,
     sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
+    appContext: Context? = null,
     modifier: GlanceModifier = GlanceModifier,
 ) {
+    val metrics = sizeClass.metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
     val widgetWidthDp = LocalSize.current.width.value
     val adaptiveCols = WidgetBitmapMemory.calculateAdaptiveColumnCount(
         widthDp = widgetWidthDp,
@@ -131,11 +133,10 @@ fun FolderGlanceTile(
     val isExpanded = isInlineCompact && expandedFolderId == folder.folderId
     val folderTint = ColorMath.parseHex(folder.tintHex, appearance.accentArgb)
 
-    val popupAction = actionRunCallback<OpenSmartFolderPopupActionCallback>(
-        actionParametersOf(
-            WidgetActionKeys.FOLDER_ID to folder.folderId,
-            WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
-        ),
+    val popupAction = WidgetDirectIntents.openSmartFolder(
+        appContext = appContext,
+        folderId = folder.folderId,
+        appWidgetId = appWidgetId,
     )
     val triggerAction = if (isInlineCompact) {
         actionRunCallback<ToggleInlineFolderActionCallback>(
@@ -173,11 +174,10 @@ fun FolderGlanceTile(
                     Row(modifier = GlanceModifier.fillMaxWidth()) {
                         rowItems.forEach { item ->
                             val itemClick = when (item.itemType) {
-                                DeckItemType.APP -> actionRunCallback<LaunchAppActionCallback>(
-                                    actionParametersOf(
-                                        WidgetActionKeys.PACKAGE_NAME to item.packageName,
-                                        WidgetActionKeys.ACTIVITY_NAME to item.activityName,
-                                    ),
+                                DeckItemType.APP -> WidgetDirectIntents.launchApp(
+                                    appContext = appContext,
+                                    packageName = item.packageName,
+                                    activityName = item.activityName,
                                 )
                                 DeckItemType.SHORTCUT -> actionRunCallback<OpenShortcutActionCallback>(
                                     actionParametersOf(WidgetActionKeys.SHORTCUT_URI to item.shortcutUri),
@@ -227,11 +227,11 @@ fun FolderGlanceTile(
         return
     }
 
-    val maxIconsForWidth = if (sizeClass.isNarrowWidth) 2 else if (sizeClass.isWideWidth) 5 else 4
+    val maxIconsForWidth = (metrics.innerWidthDp / 48f).toInt().coerceIn(2, 6)
     val visibleApps = launchableItems.take(dockConfig.maxSlots.coerceIn(1, maxIconsForWidth))
-    val appTileHeight = if (sizeClass.isTallHeight) 48.dp else 40.dp
-    val appIconSize = if (sizeClass.isTallHeight) 30.dp else 26.dp
-    val fallbackIconSize = if (sizeClass.isTallHeight) 26.dp else 22.dp
+    val appTileSize = (42f * metrics.scaleFactor).coerceIn(36f, 48f).dp
+    val appIconSize = (28f * metrics.scaleFactor).coerceIn(24f, 32f).dp
+    val fallbackIconSize = (22f * metrics.scaleFactor).coerceIn(18f, 26f).dp
     val stripGap = if (sizeClass.isTallHeight) 8.dp else 6.dp
     val pillHeight = if (sizeClass.isTallHeight) 36.dp else 32.dp
 
@@ -239,6 +239,7 @@ fun FolderGlanceTile(
         appearance = appearance,
         defaultTitle = folder.name,
         iconRes = RainDroidIcons.byKey(folder.iconName),
+        verticalAlignment = Alignment.Top,
         modifier = modifier,
         onClick = popupAction,
     ) {
@@ -249,11 +250,10 @@ fun FolderGlanceTile(
             visibleApps.forEachIndexed { idx, item ->
                 if (idx > 0) Spacer(modifier = GlanceModifier.width(6.dp))
                 val itemClick = when (item.itemType) {
-                    DeckItemType.APP -> actionRunCallback<LaunchAppActionCallback>(
-                        actionParametersOf(
-                            WidgetActionKeys.PACKAGE_NAME to item.packageName,
-                            WidgetActionKeys.ACTIVITY_NAME to item.activityName,
-                        ),
+                    DeckItemType.APP -> WidgetDirectIntents.launchApp(
+                        appContext = appContext,
+                        packageName = item.packageName,
+                        activityName = item.activityName,
                     )
                     DeckItemType.SHORTCUT -> actionRunCallback<OpenShortcutActionCallback>(
                         actionParametersOf(WidgetActionKeys.SHORTCUT_URI to item.shortcutUri),
@@ -263,8 +263,7 @@ fun FolderGlanceTile(
                 val bmp = if (item.itemType == DeckItemType.APP) appIcons[item.packageName] else null
                 Box(
                     modifier = GlanceModifier
-                        .defaultWeight()
-                        .height(appTileHeight)
+                        .size(appTileSize)
                         .cornerRadius(12.dp)
                         .background(Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.09f)))
                         .clickable(itemClick),

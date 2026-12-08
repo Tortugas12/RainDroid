@@ -7,6 +7,7 @@ import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
 import androidx.glance.testing.unit.hasContentDescription
 import androidx.glance.testing.unit.hasText
 import com.raindroid.app.core.design.BuiltInSkinPacks
+import com.raindroid.app.core.design.BuiltInWidgetTemplates
 import com.raindroid.app.core.design.CardStyleOverride
 import com.raindroid.app.core.design.MeterStyle
 import com.raindroid.app.core.design.SurfaceStyle
@@ -149,10 +150,12 @@ class RainDroidGlanceWidgetTest {
         onNode(hasText("Synthwave Collective")).assertExists()
         onNode(hasText("Spotify · Playing")).assertExists()
         onNode(hasContentDescription("Pause")).assertExists()
-        onNode(hasContentDescription("Next")).assertDoesNotExist()
+        onNode(hasContentDescription("Previous")).assertExists()
+        onNode(hasContentDescription("Next")).assertExists()
         onNode(hasContentDescription("Customize widget")).assertDoesNotExist()
         onNode(hasText("Partly Cloudy")).assertExists()
-        onNode(hasText("BAT 82%")).assertExists()
+        onNode(hasText("BAT")).assertExists()
+        onNode(hasText("82%")).assertExists()
     }
 
     @Test
@@ -188,7 +191,7 @@ class RainDroidGlanceWidgetTest {
         }
         onNode(hasText("Partly Cloudy")).assertExists()
         onNode(hasText("Neon Rain")).assertExists()
-        onNode(hasText("Spotify · Playing")).assertExists()
+        onNode(hasText("Synthwave Collective")).assertExists()
         onNode(hasText("Clear schedule ahead")).assertExists()
         onNode(hasContentDescription("Pause")).assertExists()
     }
@@ -396,82 +399,6 @@ class RainDroidGlanceWidgetTest {
     }
 
     @Test
-    fun rendersGlobalBottomPagerAndClampsShorterStacks() = runGlanceAppWidgetUnitTest {
-        setAppWidgetSize(DpSize(340.dp, 280.dp))
-        val snap = buildSnapshot(
-            archetype = WidgetArchetype.MODULAR_GRID,
-            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
-            canvasSpec = GridCanvasSpec(
-                activePageIndex = 2,
-                tiles = listOf(
-                    GridTileSpec(
-                        id = "short_stack",
-                        moduleType = WidgetModuleType.WEATHER,
-                        col = 0,
-                        row = 0,
-                        colSpan = 2,
-                        rowSpan = 1,
-                        stackedModules = listOf(WidgetModuleType.WEATHER, WidgetModuleType.CALENDAR),
-                    ),
-                    GridTileSpec(
-                        id = "deep_stack",
-                        moduleType = WidgetModuleType.MEDIA,
-                        col = 2,
-                        row = 0,
-                        colSpan = 2,
-                        rowSpan = 1,
-                        stackedModules = listOf(WidgetModuleType.MEDIA, WidgetModuleType.WEATHER, WidgetModuleType.NOTES),
-                    ),
-                    GridTileSpec(
-                        id = "anchored_banner",
-                        moduleType = WidgetModuleType.CUSTOM_BANNER,
-                        col = 0,
-                        row = 1,
-                        colSpan = 4,
-                        rowSpan = 1,
-                        customConfigJson = TileConfigCodec.encodeBanner(CustomBannerTileConfig("Anchored", "Always visible")),
-                    ),
-                ),
-            ),
-        )
-        provideComposable {
-            RainDroidWidgetBody(
-                snapshot = snap,
-                expandedFolderId = null,
-            )
-        }
-        onNode(hasContentDescription("Previous page")).assertExists()
-        onNode(hasContentDescription("Next page")).assertExists()
-        // 2-card stack clamps to index 1 (Calendar)
-        onNode(hasText("Clear schedule ahead")).assertExists()
-        // 3-card stack advances to index 2 (Notes)
-        onNode(hasText("Verify Glance 1.2.0")).assertExists()
-        // Non-stacked card remains anchored
-        onNode(hasText("Anchored")).assertExists()
-    }
-
-    @Test
-    fun hidesGlobalBottomPagerWhenNoTileIsStacked() = runGlanceAppWidgetUnitTest {
-        setAppWidgetSize(DpSize(260.dp, 160.dp))
-        val snap = buildSnapshot(
-            archetype = WidgetArchetype.MODULAR_GRID,
-            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
-            canvasSpec = GridCanvasSpec(
-                tiles = listOf(
-                    GridTileSpec("w1", WidgetModuleType.WEATHER, 0, 0, 2, 1),
-                    GridTileSpec("c1", WidgetModuleType.CALENDAR, 2, 0, 2, 1),
-                ),
-            ),
-        )
-        provideComposable {
-            RainDroidWidgetBody(snapshot = snap, expandedFolderId = null)
-        }
-        onNode(hasText("Partly Cloudy")).assertExists()
-        onNode(hasContentDescription("Previous page")).assertDoesNotExist()
-        onNode(hasContentDescription("Next page")).assertDoesNotExist()
-    }
-
-    @Test
     fun rendersCommandPill() = runGlanceAppWidgetUnitTest {
         setAppWidgetSize(DpSize(240.dp, 80.dp))
         val cmdSnap = buildSnapshot(
@@ -539,52 +466,48 @@ class RainDroidGlanceWidgetTest {
     }
 
     @Test
-    fun stackedSlotPageZeroRendersOnlyCalendarAndExcludesNotes() = runGlanceAppWidgetUnitTest {
-        setAppWidgetSize(DpSize(340.dp, 200.dp))
+    fun rendersBentoLaunchpadDefaultWithStatusBarAgendaMediaAndCommandDock() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(360.dp, 340.dp))
         val snap = buildSnapshot(
-            archetype = WidgetArchetype.MODULAR_GRID,
-            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
-            canvasSpec = GridCanvasSpec(
-                columnsPhone = 4,
-                activePageIndex = 0,
-                tiles = listOf(
-                    GridTileSpec(
-                        id = "stack_cal_notes",
-                        moduleType = WidgetModuleType.CALENDAR,
-                        col = 0,
-                        row = 0,
-                        colSpan = 4,
-                        rowSpan = 1,
-                        stackedModules = listOf(WidgetModuleType.CALENDAR, WidgetModuleType.NOTES),
-                    ),
-                ),
-            ),
+            archetype = WidgetArchetype.FULL_DECK,
+            surfaceStyle = SurfaceStyle.FRAMELESS,
+            canvasSpec = BuiltInWidgetTemplates.bentoLaunchpad.canvasSpec,
         )
         provideComposable {
             RainDroidWidgetBody(snapshot = snap, expandedFolderId = null)
         }
+        onNode(hasText("14°C")).assertExists()
+        onNode(hasText("82%")).assertExists()
         onNode(hasText("Clear schedule ahead")).assertExists()
-        onNode(hasText("Verify Glance 1.2.0")).assertDoesNotExist()
+        onNode(hasText("Neon Rain")).assertExists()
+        onNode(hasContentDescription("Pause")).assertExists()
+        onNode(hasText("Search apps, folders, math…")).assertExists()
     }
 
     @Test
-    fun stackedSlotPageOneRendersOnlyNotesAndExcludesCalendar() = runGlanceAppWidgetUnitTest {
-        setAppWidgetSize(DpSize(340.dp, 200.dp))
+    fun rendersCommandDockWithPinnedAppsAndSearchPill() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(360.dp, 88.dp))
+        val dockCfg = CommandDockTileConfig(
+            showSearchPill = true,
+            dockApps = listOf(
+                PinnedDockApp("com.example.mail", label = "Mail"),
+                PinnedDockApp("com.example.cam", label = "Camera"),
+            ),
+        )
         val snap = buildSnapshot(
-            archetype = WidgetArchetype.MODULAR_GRID,
+            archetype = WidgetArchetype.COMMAND_PILL,
             surfaceStyle = SurfaceStyle.FROSTED_GLASS,
             canvasSpec = GridCanvasSpec(
                 columnsPhone = 4,
-                activePageIndex = 1,
                 tiles = listOf(
                     GridTileSpec(
-                        id = "stack_cal_notes",
-                        moduleType = WidgetModuleType.CALENDAR,
+                        id = "cmd_dock",
+                        moduleType = WidgetModuleType.COMMAND_PILL,
                         col = 0,
                         row = 0,
                         colSpan = 4,
                         rowSpan = 1,
-                        stackedModules = listOf(WidgetModuleType.CALENDAR, WidgetModuleType.NOTES),
+                        customConfigJson = TileConfigCodec.encodeCommandDock(dockCfg),
                     ),
                 ),
             ),
@@ -592,8 +515,57 @@ class RainDroidGlanceWidgetTest {
         provideComposable {
             RainDroidWidgetBody(snapshot = snap, expandedFolderId = null)
         }
-        onNode(hasText("Verify Glance 1.2.0")).assertExists()
-        onNode(hasText("Clear schedule ahead")).assertDoesNotExist()
+        onNode(hasText("Search")).assertExists()
+        onNode(hasContentDescription("Mail")).assertExists()
+        onNode(hasContentDescription("Camera")).assertExists()
+    }
+
+    @Test
+    fun weatherTileHidesForecastWhenHeightBelowBudgetToPreventClipping() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(220.dp, 100.dp))
+        val snap = buildSnapshot(
+            archetype = WidgetArchetype.MODULAR_GRID,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = GridCanvasSpec(
+                tiles = listOf(
+                    GridTileSpec(
+                        id = "w_tight",
+                        moduleType = WidgetModuleType.WEATHER,
+                        col = 0,
+                        row = 0,
+                        colSpan = 2,
+                        rowSpan = 1,
+                        customConfigJson = TileConfigCodec.encodeWeather(WeatherTileConfig(showForecast = true)),
+                    ),
+                ),
+            ),
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = snap, expandedFolderId = null)
+        }
+        onNode(hasText("14°C")).assertExists()
+        onNode(hasText("Tue")).assertDoesNotExist()
+        onNode(hasText("Wed")).assertDoesNotExist()
+    }
+
+    @Test
+    fun batteryTileUsesShortSubtitleInNarrowHalfWidthSlot() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(180.dp, 110.dp))
+        val snap = buildSnapshot(
+            archetype = WidgetArchetype.MODULAR_GRID,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = GridCanvasSpec(
+                tiles = listOf(
+                    GridTileSpec("bat_narrow", WidgetModuleType.BATTERY_DETAIL, 0, 0, 2, 1),
+                ),
+            ),
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = snap, expandedFolderId = null)
+        }
+        onNode(hasText("82%")).assertExists()
+        onNode(hasText("On Battery")).assertExists()
+        onNode(hasText("On Battery · Wi-Fi")).assertDoesNotExist()
     }
 
     @Test

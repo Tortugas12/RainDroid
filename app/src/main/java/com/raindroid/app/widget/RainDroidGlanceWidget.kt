@@ -20,13 +20,10 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
-import androidx.glance.action.Action
-import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -56,7 +53,6 @@ import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.core.design.SurfaceStyle
 import com.raindroid.app.core.design.ThemePresetId
-import com.raindroid.app.core.design.ThemeTokens
 import com.raindroid.app.data.db.DeckItemType
 import com.raindroid.app.data.db.FolderPresentationMode
 import com.raindroid.app.data.prefs.AppPreferencesSnapshot
@@ -68,6 +64,7 @@ import com.raindroid.app.media.MediaTrackState
 import com.raindroid.app.media.SleepTimerState
 import com.raindroid.app.widget.modules.AnalogClockGlanceTile
 import com.raindroid.app.widget.modules.BatteryDetailGlanceTile
+import com.raindroid.app.widget.modules.BentoStatusBarGlanceTile
 import com.raindroid.app.widget.modules.CalendarGlanceTile
 import com.raindroid.app.widget.modules.ClockGlanceTile
 import com.raindroid.app.widget.modules.CommandPillTile
@@ -194,9 +191,15 @@ open class RainDroidGlanceWidget(
         val folderDisplays = LinkedHashMap<String, GlanceFolderDisplay>()
         val packagesToLoadIcons = LinkedHashSet<String>()
         val hasQuickDock = config.canvasSpec.tiles.any { tile ->
-            tile.effectiveModuleType() == WidgetModuleType.SMART_FOLDER ||
-                WidgetModuleType.SMART_FOLDER in tile.stackedModules
+            tile.moduleType == WidgetModuleType.SMART_FOLDER
         }
+        config.canvasSpec.tiles
+            .filter { it.moduleType == WidgetModuleType.COMMAND_PILL }
+            .forEach { tile ->
+                TileConfigCodec.decodeCommandDock(tile.customConfigJson).dockApps.forEach { app ->
+                    if (app.packageName.isNotBlank()) packagesToLoadIcons += app.packageName
+                }
+            }
 
         foldersRaw.forEach { folder ->
             val mode = runCatching { FolderPresentationMode.valueOf(folder.presentationMode) }
@@ -238,7 +241,7 @@ open class RainDroidGlanceWidget(
         val textArgb = ColorMath.parseHex(config.themeTokens.onSurfaceHex, 0xFFF8FAFC.toInt())
 
         val needsCircularGauges = config.canvasSpec.tiles.any { tile ->
-            tile.effectiveModuleType() == WidgetModuleType.TELEMETRY &&
+            tile.moduleType == WidgetModuleType.TELEMETRY &&
                 (tile.styleOverride?.meterStyle ?: config.themeTokens.meterStyle) == MeterStyle.CIRCULAR_GAUGE
         }
         val gauges = if (needsCircularGauges) {
@@ -252,7 +255,7 @@ open class RainDroidGlanceWidget(
             null
         }
 
-        val needsBatteryDetail = config.canvasSpec.tiles.any { it.effectiveModuleType() == WidgetModuleType.BATTERY_DETAIL }
+        val needsBatteryDetail = config.canvasSpec.tiles.any { it.moduleType == WidgetModuleType.BATTERY_DETAIL }
         val batteryDetailRing = if (needsBatteryDetail) {
             WidgetBitmapMemory.renderCircularArcGaugeBitmap(
                 percent = telemetry.batteryPercent,
@@ -265,7 +268,7 @@ open class RainDroidGlanceWidget(
             null
         }
 
-        val needsAnalogClock = config.canvasSpec.tiles.any { it.effectiveModuleType() == WidgetModuleType.ANALOG_CLOCK }
+        val needsAnalogClock = config.canvasSpec.tiles.any { it.moduleType == WidgetModuleType.ANALOG_CLOCK }
         val analogDial = if (needsAnalogClock) {
             WidgetBitmapMemory.renderAnalogClockBitmap(
                 now = LocalDateTime.now(),
@@ -277,7 +280,7 @@ open class RainDroidGlanceWidget(
         }
 
         val needsBlurredBackdrop = config.canvasSpec.tiles.any { tile ->
-            tile.effectiveModuleType() == WidgetModuleType.MEDIA &&
+            tile.moduleType == WidgetModuleType.MEDIA &&
                 TileConfigCodec.decodeMedia(tile.customConfigJson).showBlurredArtworkBackdrop
         }
         val initialArt = container.liveMediaArtworkCache.currentBitmap()
@@ -288,7 +291,7 @@ open class RainDroidGlanceWidget(
         }
 
         val appIcons = LinkedHashMap<String, Bitmap>()
-        packagesToLoadIcons.take(8).forEach { pkg ->
+        packagesToLoadIcons.take(12).forEach { pkg ->
             WidgetBitmapMemory.renderAppIconBitmap(context, pkg, sizePx = 64)?.let { bmp ->
                 appIcons[pkg] = bmp
             }
@@ -467,11 +470,32 @@ open class RainDroidGlanceWidget(
                 )
             }
 
+            val liveNeedsBlurred = remember(liveConfig) {
+                liveConfig.canvasSpec.tiles.any { tile ->
+                    tile.moduleType == WidgetModuleType.MEDIA &&
+                        TileConfigCodec.decodeMedia(tile.customConfigJson).showBlurredArtworkBackdrop
+                }
+            }
             val liveArtwork = remember(syncRev, liveMedia.artworkKey, liveMedia.sourcePackage) {
                 container.liveMediaArtworkCache.currentBitmap()
             }
-            val liveBlurred = remember(syncRev, liveArtwork, needsBlurredBackdrop) {
-                if (needsBlurredBackdrop) WidgetBitmapMemory.renderSoftArtworkBackdrop(liveArtwork) else null
+            val liveBlurred = remember(syncRev, liveArtwork, liveNeedsBlurred) {
+                if (liveNeedsBlurred) WidgetBitmapMemory.renderSoftArtworkBackdrop(liveArtwork) else null
+            }
+            val liveAppIcons = remember(liveConfig, syncRev) {
+                val extra = LinkedHashMap(appIcons)
+                liveConfig.canvasSpec.tiles
+                    .filter { it.moduleType == WidgetModuleType.COMMAND_PILL }
+                    .forEach { tile ->
+                        TileConfigCodec.decodeCommandDock(tile.customConfigJson).dockApps.forEach { app ->
+                            if (app.packageName.isNotBlank() && app.packageName !in extra) {
+                                WidgetBitmapMemory.renderAppIconBitmap(context, app.packageName, sizePx = 64)?.let { bmp ->
+                                    extra[app.packageName] = bmp
+                                }
+                            }
+                        }
+                    }
+                extra
             }
 
             val liveSnapshot = baseSnapshot.copy(
@@ -496,6 +520,7 @@ open class RainDroidGlanceWidget(
                 bitmaps = baseHoisted.copy(
                     albumArt = liveArtwork,
                     blurredAlbumBackdrop = liveBlurred,
+                    appIcons = liveAppIcons,
                 ),
                 syncRevision = syncRev,
             )
@@ -532,10 +557,6 @@ fun RainDroidWidgetBody(
     val innerWidthDp = (size.width.value - padDp * 2f).coerceAtLeast(80f)
     val innerHeightDp = (size.height.value - padDp * 2f).coerceAtLeast(60f)
 
-    val maxStackDepth = GridLayoutReducer.maxStackDepth(config.canvasSpec)
-    val showGlobalPager = maxStackDepth > 1
-    val pagerReserveDp = if (showGlobalPager) 50f else 0f
-
     val containerBgColor = when (config.containerSurfaceStyle) {
         SurfaceStyle.FRAMELESS -> Color.Transparent
         SurfaceStyle.FROSTED_GLASS -> Color(
@@ -549,7 +570,7 @@ fun RainDroidWidgetBody(
     val proportionalGrid = GridGeometryCalculator.computeGlanceGrid(
         spec = config.canvasSpec,
         containerWidthDp = innerWidthDp,
-        containerHeightDp = (innerHeightDp - pagerReserveDp).coerceAtLeast(60f),
+        containerHeightDp = innerHeightDp,
         isDesktop = isDesktopWidth,
         gapDp = 6f,
     )
@@ -573,9 +594,7 @@ fun RainDroidWidgetBody(
                     modifier = GlanceModifier
                         .fillMaxSize()
                         .clickable(
-                            actionRunCallback<OpenWidgetCanvasActionCallback>(
-                                actionParametersOf(WidgetActionKeys.APP_WIDGET_ID to config.appWidgetId),
-                            ),
+                            WidgetDirectIntents.openWidgetCanvas(snapshot.appContext, config.appWidgetId),
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -647,15 +666,6 @@ fun RainDroidWidgetBody(
                         }
                     }
                 }
-                if (showGlobalPager) {
-                    Spacer(modifier = GlanceModifier.height(6.dp))
-                    GlobalWidgetPagerDock(
-                        activePage = config.canvasSpec.activePageIndex.coerceIn(0, (maxStackDepth - 1).coerceAtLeast(0)),
-                        pageCount = maxStackDepth,
-                        tokens = tokens,
-                        appWidgetId = config.appWidgetId,
-                    )
-                }
             }
         }
 
@@ -673,9 +683,7 @@ fun RainDroidWidgetBody(
                     modifier = GlanceModifier
                         .size(22.dp)
                         .clickable(
-                            actionRunCallback<OpenWidgetCanvasActionCallback>(
-                                actionParametersOf(WidgetActionKeys.APP_WIDGET_ID to config.appWidgetId),
-                            ),
+                            WidgetDirectIntents.openWidgetCanvas(snapshot.appContext, config.appWidgetId),
                         )
                         .padding(4.dp),
                 )
@@ -695,9 +703,8 @@ private fun RenderGlanceTile(
     modifier: GlanceModifier = GlanceModifier,
 ) {
     val sizeClass = TileSizeClass.fromDimensions(slotWidthDp, slotHeightDp)
-    val activePageIndex = snapshot.config.canvasSpec.activePageIndex
     RenderSingleModule(
-        moduleType = tile.effectiveModuleTypeForPage(activePageIndex),
+        moduleType = tile.moduleType,
         tile = tile,
         appearance = appearance,
         snapshot = snapshot,
@@ -718,6 +725,20 @@ private fun RenderSingleModule(
     modifier: GlanceModifier,
 ) {
     when (moduleType) {
+        WidgetModuleType.BENTO_STATUS_BAR -> BentoStatusBarGlanceTile(
+            appearance = appearance,
+            use24Hour = snapshot.preferences.use24HourClock,
+            weather = snapshot.weather,
+            useCelsius = snapshot.preferences.weatherUseCelsius,
+            telemetry = snapshot.telemetry,
+            notifications = snapshot.notifications,
+            appWidgetId = snapshot.config.appWidgetId,
+            tileId = tile.id,
+            sizeClass = sizeClass,
+            locale = snapshot.locale,
+            appContext = snapshot.appContext,
+            modifier = modifier,
+        )
         WidgetModuleType.CLOCK -> ClockGlanceTile(
             appearance = appearance,
             use24Hour = snapshot.preferences.use24HourClock,
@@ -749,6 +770,7 @@ private fun RenderSingleModule(
                 showForecast = weatherCfg.showForecast,
                 sizeClass = sizeClass,
                 locale = snapshot.locale,
+                appContext = snapshot.appContext,
                 modifier = modifier,
             )
         }
@@ -761,6 +783,7 @@ private fun RenderSingleModule(
             tileId = tile.id,
             sizeClass = sizeClass,
             locale = snapshot.locale,
+            appContext = snapshot.appContext,
             modifier = modifier,
         )
         WidgetModuleType.MEDIA -> {
@@ -772,6 +795,7 @@ private fun RenderSingleModule(
                 blurredBackdropBitmap = if (mediaCfg.showBlurredArtworkBackdrop) snapshot.bitmaps.blurredAlbumBackdrop else null,
                 appWidgetId = snapshot.config.appWidgetId,
                 sizeClass = sizeClass,
+                appContext = snapshot.appContext,
                 modifier = modifier,
             )
         }
@@ -782,6 +806,7 @@ private fun RenderSingleModule(
             appWidgetId = snapshot.config.appWidgetId,
             tileId = tile.id,
             sizeClass = sizeClass,
+            appContext = snapshot.appContext,
             modifier = modifier,
         )
         WidgetModuleType.NOTES -> {
@@ -824,6 +849,7 @@ private fun RenderSingleModule(
                 expandedFolderId = expandedFolderId,
                 appIcons = snapshot.bitmaps.appIcons,
                 sizeClass = sizeClass,
+                appContext = snapshot.appContext,
                 modifier = modifier,
             )
         }
@@ -835,6 +861,8 @@ private fun RenderSingleModule(
             storageGaugeBitmap = snapshot.bitmaps.storageGauge,
             appWidgetId = snapshot.config.appWidgetId,
             tileId = tile.id,
+            sizeClass = sizeClass,
+            appContext = snapshot.appContext,
             modifier = modifier,
         )
         WidgetModuleType.BATTERY_DETAIL -> BatteryDetailGlanceTile(
@@ -844,6 +872,7 @@ private fun RenderSingleModule(
             appWidgetId = snapshot.config.appWidgetId,
             tileId = tile.id,
             sizeClass = sizeClass,
+            appContext = snapshot.appContext,
             modifier = modifier,
         )
         WidgetModuleType.CUSTOM_BANNER -> CustomBannerGlanceTile(
@@ -855,6 +884,10 @@ private fun RenderSingleModule(
         )
         WidgetModuleType.COMMAND_PILL -> CommandPillTile(
             appearance = appearance,
+            dockConfig = TileConfigCodec.decodeCommandDock(tile.customConfigJson),
+            appIcons = snapshot.bitmaps.appIcons,
+            sizeClass = sizeClass,
+            appContext = snapshot.appContext,
             modifier = modifier,
         )
         WidgetModuleType.WEBHOOK -> com.raindroid.app.widget.modules.WebhookGlanceTile(
@@ -863,114 +896,6 @@ private fun RenderSingleModule(
             appWidgetId = snapshot.config.appWidgetId,
             config = TileConfigCodec.decodeWebhook(tile.customConfigJson),
             modifier = modifier,
-        )
-    }
-}
-
-@Composable
-private fun GlobalWidgetPagerDock(
-    activePage: Int,
-    pageCount: Int,
-    tokens: ThemeTokens,
-    appWidgetId: Int,
-) {
-    val accentArgb = ColorMath.parseHex(tokens.accentHex, 0xFF38BDF8.toInt())
-    val borderArgb = ColorMath.parseHex(tokens.borderHex, 0xFF334155.toInt())
-    val bgArgb = ColorMath.parseHex(tokens.backgroundHex, 0xFF0F172A.toInt())
-    val onSurfaceArgb = ColorMath.parseHex(tokens.onSurfaceHex, 0xFFF8FAFC.toInt())
-
-    val rimColor = Color(ColorMath.withAlpha(borderArgb, 0.45f))
-    val innerBg = Color(ColorMath.withAlpha(bgArgb, tokens.surfaceAlpha.coerceIn(0.65f, 0.94f)))
-    val outerRadius = tokens.cornerRadiusDp.dp
-    val innerRadius = (tokens.cornerRadiusDp - 1).coerceAtLeast(0).dp
-
-    val prevAction = actionRunCallback<CycleWidgetPageActionCallback>(
-        actionParametersOf(
-            WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
-            WidgetActionKeys.STACK_DELTA to -1,
-        ),
-    )
-    val nextAction = actionRunCallback<CycleWidgetPageActionCallback>(
-        actionParametersOf(
-            WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
-            WidgetActionKeys.STACK_DELTA to 1,
-        ),
-    )
-
-    Box(
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .height(44.dp)
-            .cornerRadius(outerRadius)
-            .background(rimColor)
-            .padding(1.dp),
-    ) {
-        Row(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .cornerRadius(innerRadius)
-                .background(innerBg)
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GlobalPagerArrowButton(
-                iconRes = RainDroidIcons.ChevronLeft,
-                contentDescription = "Previous page",
-                onSurfaceArgb = onSurfaceArgb,
-                action = prevAction,
-            )
-            Spacer(modifier = GlanceModifier.defaultWeight())
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                for (idx in 0 until pageCount) {
-                    if (idx > 0) Spacer(modifier = GlanceModifier.width(5.dp))
-                    Box(
-                        modifier = GlanceModifier
-                            .size(if (idx == activePage) 8.dp else 5.dp)
-                            .cornerRadius(4.dp)
-                            .background(
-                                Color(
-                                    if (idx == activePage) {
-                                        accentArgb
-                                    } else {
-                                        ColorMath.withAlpha(onSurfaceArgb, 0.42f)
-                                    },
-                                ),
-                            ),
-                    ) {}
-                }
-            }
-            Spacer(modifier = GlanceModifier.defaultWeight())
-            GlobalPagerArrowButton(
-                iconRes = RainDroidIcons.ChevronRight,
-                contentDescription = "Next page",
-                onSurfaceArgb = onSurfaceArgb,
-                action = nextAction,
-            )
-        }
-    }
-}
-
-@Composable
-private fun GlobalPagerArrowButton(
-    iconRes: Int,
-    contentDescription: String,
-    onSurfaceArgb: Int,
-    action: Action,
-) {
-    Box(
-        modifier = GlanceModifier
-            .width(44.dp)
-            .height(34.dp)
-            .cornerRadius(10.dp)
-            .background(Color(ColorMath.withAlpha(onSurfaceArgb, 0.12f)))
-            .clickable(action),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            provider = ImageProvider(iconRes),
-            contentDescription = contentDescription,
-            colorFilter = ColorFilter.tint(onSurfaceArgb.toGlanceColorProvider()),
-            modifier = GlanceModifier.size(16.dp),
         )
     }
 }

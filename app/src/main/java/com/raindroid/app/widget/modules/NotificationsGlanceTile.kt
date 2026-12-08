@@ -1,5 +1,6 @@
 package com.raindroid.app.widget.modules
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -8,9 +9,7 @@ import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
-import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -29,10 +28,8 @@ import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.data.repo.NotificationSummaryItem
-import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
-import com.raindroid.app.widget.TileHeightTier
 import com.raindroid.app.widget.TileSizeClass
-import com.raindroid.app.widget.WidgetActionKeys
+import com.raindroid.app.widget.WidgetDirectIntents
 import com.raindroid.app.widget.WidgetModuleType
 
 @Composable
@@ -43,19 +40,25 @@ fun NotificationsGlanceTile(
     appWidgetId: Int,
     tileId: String,
     sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
+    appContext: Context? = null,
     modifier: GlanceModifier = GlanceModifier,
 ) {
+    val metrics = sizeClass.metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
+    val showPreview = metrics.innerHeightDp >= 78f
+    val rowHeightDp = if (showPreview) 32f else 18f
+    val maxRows = metrics.maxListRows(rowHeightDp, maxCap = 5)
+
     RainGlanceTileContainer(
         appearance = appearance,
         defaultTitle = "Notifications",
         iconRes = RainDroidIcons.Notifications,
+        verticalAlignment = if (listenerConnected && notifications.isNotEmpty()) Alignment.Top else Alignment.CenterVertically,
         modifier = modifier.clickable(
-            actionRunCallback<OpenCardDetailPopupActionCallback>(
-                actionParametersOf(
-                    WidgetActionKeys.MODULE_TYPE to WidgetModuleType.NOTIFICATIONS.name,
-                    WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
-                    WidgetActionKeys.TILE_ID to tileId,
-                ),
+            WidgetDirectIntents.openCardDetail(
+                appContext = appContext,
+                moduleType = WidgetModuleType.NOTIFICATIONS,
+                appWidgetId = appWidgetId,
+                tileId = tileId,
             ),
         ),
     ) {
@@ -77,11 +80,6 @@ fun NotificationsGlanceTile(
             return@RainGlanceTileContainer
         }
 
-        val maxRows = when (sizeClass.heightTier) {
-            TileHeightTier.COMPACT -> 1
-            TileHeightTier.STANDARD -> 2
-            TileHeightTier.TALL -> 4
-        }
         notifications.take(maxRows).forEachIndexed { idx, item ->
             if (idx > 0) Spacer(modifier = GlanceModifier.height(4.dp))
             Column(modifier = GlanceModifier.fillMaxWidth()) {
@@ -95,7 +93,7 @@ fun NotificationsGlanceTile(
                         fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                     ),
                 )
-                if (item.preview.isNotBlank() && !sizeClass.isCompactHeight) {
+                if (item.preview.isNotBlank() && showPreview) {
                     Text(
                         text = item.preview,
                         maxLines = 1,

@@ -128,14 +128,9 @@ open class RainDroidGlanceWidget(
 
         val prefs = container.preferencesRepository.snapshot()
         val foldersRaw = container.appLauncherRepository.getFolders()
-        val activePack = BuiltInSkinPacks.byId(prefs.activeSkinPackId) ?: BuiltInSkinPacks.frostedGlassDeck
-        val rawConfig = PinWidgetConfirmedReceiver.tryApplyPendingPinDesign(app, appWidgetId)
-            ?: container.widgetConfigRepository.getOrCreateConfig(
-                appWidgetId = appWidgetId,
-                archetype = defaultArchetype,
-                skinPack = activePack,
-                defaultFolderId = foldersRaw.firstOrNull()?.folderId,
-            )
+        val rawConfig = container.widgetConfigRepository.getOrCreateDashboardConfig(
+            defaultFolderId = foldersRaw.firstOrNull()?.folderId,
+        )
 
         val isNightMode = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -291,7 +286,7 @@ open class RainDroidGlanceWidget(
         }
 
         val appIcons = LinkedHashMap<String, Bitmap>()
-        packagesToLoadIcons.take(12).forEach { pkg ->
+        packagesToLoadIcons.take(16).forEach { pkg ->
             WidgetBitmapMemory.renderAppIconBitmap(context, pkg, sizePx = 64)?.let { bmp ->
                 appIcons[pkg] = bmp
             }
@@ -341,7 +336,7 @@ open class RainDroidGlanceWidget(
             val expandedFolderId = prefsState[WidgetSyncCoordinator.KEY_EXPANDED_FOLDER_ID]
 
             val liveRawConfig by container.widgetConfigRepository
-                .observeConfig(appWidgetId)
+                .observeDashboardConfig()
                 .collectAsState(initial = rawConfig)
             val resolvedRawConfig = liveRawConfig ?: rawConfig
 
@@ -482,19 +477,33 @@ open class RainDroidGlanceWidget(
             val liveBlurred = remember(syncRev, liveArtwork, liveNeedsBlurred) {
                 if (liveNeedsBlurred) WidgetBitmapMemory.renderSoftArtworkBackdrop(liveArtwork) else null
             }
-            val liveAppIcons = remember(liveConfig, syncRev) {
+            val liveAppIcons = remember(liveConfig, liveFolders, syncRev) {
                 val extra = LinkedHashMap(appIcons)
+                val neededPackages = LinkedHashSet<String>()
                 liveConfig.canvasSpec.tiles
                     .filter { it.moduleType == WidgetModuleType.COMMAND_PILL }
                     .forEach { tile ->
-                        TileConfigCodec.decodeCommandDock(tile.customConfigJson).dockApps.forEach { app ->
-                            if (app.packageName.isNotBlank() && app.packageName !in extra) {
-                                WidgetBitmapMemory.renderAppIconBitmap(context, app.packageName, sizePx = 64)?.let { bmp ->
-                                    extra[app.packageName] = bmp
-                                }
+                        TileConfigCodec.decodeCommandDock(tile.customConfigJson).dockApps.forEach { appItem ->
+                            if (appItem.packageName.isNotBlank()) neededPackages += appItem.packageName
+                        }
+                    }
+                liveConfig.canvasSpec.tiles
+                    .filter { it.moduleType == WidgetModuleType.SMART_FOLDER }
+                    .forEach { tile ->
+                        val folder = tile.folderId?.let { liveFolders[it] } ?: liveFolders.values.firstOrNull()
+                        folder?.items.orEmpty().forEach { item ->
+                            if (item.itemType == DeckItemType.APP && item.packageName.isNotBlank()) {
+                                neededPackages += item.packageName
                             }
                         }
                     }
+                neededPackages.take(16).forEach { pkg ->
+                    if (pkg !in extra) {
+                        WidgetBitmapMemory.renderAppIconBitmap(context, pkg, sizePx = 64)?.let { bmp ->
+                            extra[pkg] = bmp
+                        }
+                    }
+                }
                 extra
             }
 
@@ -794,6 +803,7 @@ private fun RenderSingleModule(
                 artworkBitmap = snapshot.bitmaps.albumArt,
                 blurredBackdropBitmap = if (mediaCfg.showBlurredArtworkBackdrop) snapshot.bitmaps.blurredAlbumBackdrop else null,
                 appWidgetId = snapshot.config.appWidgetId,
+                tileId = tile.id,
                 sizeClass = sizeClass,
                 appContext = snapshot.appContext,
                 modifier = modifier,
@@ -848,6 +858,7 @@ private fun RenderSingleModule(
                 appWidgetId = snapshot.config.appWidgetId,
                 expandedFolderId = expandedFolderId,
                 appIcons = snapshot.bitmaps.appIcons,
+                tileId = tile.id,
                 sizeClass = sizeClass,
                 appContext = snapshot.appContext,
                 modifier = modifier,
@@ -886,6 +897,8 @@ private fun RenderSingleModule(
             appearance = appearance,
             dockConfig = TileConfigCodec.decodeCommandDock(tile.customConfigJson),
             appIcons = snapshot.bitmaps.appIcons,
+            appWidgetId = snapshot.config.appWidgetId,
+            tileId = tile.id,
             sizeClass = sizeClass,
             appContext = snapshot.appContext,
             modifier = modifier,

@@ -59,8 +59,6 @@ object BuiltInWidgetTemplates {
                     colSpan = 2,
                     rowSpan = 1,
                     styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FRAMELESS,
-                        showHeader = false,
                         textScale = TextScaleChoice.DISPLAY,
                     ),
                 ),
@@ -72,8 +70,6 @@ object BuiltInWidgetTemplates {
                     colSpan = 2,
                     rowSpan = 1,
                     styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FRAMELESS,
-                        showHeader = false,
                         horizontalAlignment = HorizontalAlignChoice.END,
                     ),
                 ),
@@ -85,9 +81,7 @@ object BuiltInWidgetTemplates {
                     colSpan = 4,
                     rowSpan = 1,
                     styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FRAMELESS,
                         meterStyle = MeterStyle.CIRCULAR_GAUGE,
-                        showHeader = false,
                     ),
                 ),
                 GridTileSpec(
@@ -223,10 +217,6 @@ object BuiltInWidgetTemplates {
                     row = 0,
                     colSpan = 2,
                     rowSpan = 2,
-                    styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FRAMELESS,
-                        showHeader = false,
-                    ),
                 ),
                 GridTileSpec(
                     id = "tpl_ed_banner",
@@ -236,9 +226,7 @@ object BuiltInWidgetTemplates {
                     colSpan = 2,
                     rowSpan = 1,
                     styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FRAMELESS,
                         fontFamily = FontFamilyChoice.SERIF,
-                        showHeader = false,
                     ),
                     customConfigJson = TileConfigCodec.encodeBanner(
                         CustomBannerTileConfig("Quiet Clarity", "Editorial HUD"),
@@ -251,10 +239,6 @@ object BuiltInWidgetTemplates {
                     row = 1,
                     colSpan = 2,
                     rowSpan = 1,
-                    styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FRAMELESS,
-                        showHeader = false,
-                    ),
                 ),
             ),
         ),

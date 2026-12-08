@@ -3,10 +3,15 @@ package com.raindroid.app.ui.command
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -61,40 +67,71 @@ import com.raindroid.app.RainDroidApplication
 import com.raindroid.app.assistant.CommandPaletteEngine
 import com.raindroid.app.assistant.CommandResultItem
 import com.raindroid.app.assistant.PaletteIndexData
-import com.raindroid.app.core.design.BuiltInSkinPacks
+import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.RainDroidTheme
-import com.raindroid.app.core.design.ThemeTokens
+import com.raindroid.app.core.design.ResolvedCardAppearance
+import com.raindroid.app.core.design.SurfaceStyle
 import com.raindroid.app.data.db.ChecklistItem
 import com.raindroid.app.data.db.DeckItemType
 import com.raindroid.app.di.AppContainer
 import com.raindroid.app.ui.MainActivity
 import com.raindroid.app.ui.popup.DeckPopupActivity
 import com.raindroid.app.ui.popup.RainPopupTokens
+import com.raindroid.app.ui.popup.disableOsPopupTransition
+import com.raindroid.app.ui.popup.resolvePopupCardTheme
 import kotlinx.coroutines.launch
 
 class CommandPaletteActivity : ComponentActivity() {
 
+    override fun finish() {
+        super.finish()
+        disableOsPopupTransition(isClose = true)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        disableOsPopupTransition()
+        val tileId = intent.getStringExtra(EXTRA_TILE_ID).orEmpty()
         val container = (application as RainDroidApplication).container
+        val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
 
         setContent {
-            var tokens by remember { mutableStateOf<ThemeTokens?>(null) }
-            LaunchedEffect(Unit) {
-                val prefs = container.preferencesRepository.snapshot()
-                tokens = BuiltInSkinPacks.resolveTokens(
-                    presetId = prefs.themePresetId,
-                    isSystemDark = true,
-                    customTokens = prefs.customThemeTokens,
-                )
+            var resolvedTheme by remember(tileId, isSystemDark) {
+                mutableStateOf(resolvePopupCardTheme(container, tileId, isSystemDark))
             }
-            RainDroidTheme(tokens = tokens) {
+            LaunchedEffect(tileId, isSystemDark) {
+                if (container.widgetConfigRepository.getCachedDashboardConfig() == null) {
+                    container.widgetConfigRepository.getOrCreateDashboardConfig()
+                    resolvedTheme = resolvePopupCardTheme(container, tileId, isSystemDark)
+                }
+            }
+
+            val (tokens, cardAppearance) = resolvedTheme
+            val themedTokens = cardAppearance?.let { tokens.copy(fontFamily = it.fontFamily) } ?: tokens
+
+            RainDroidTheme(tokens = themedTokens) {
                 CommandPaletteScreen(
                     container = container,
+                    cardAppearance = cardAppearance,
                     onDismiss = { finish() },
                 )
             }
+        }
+    }
+
+    companion object {
+        private const val EXTRA_APP_WIDGET_ID = "extra_app_widget_id"
+        private const val EXTRA_TILE_ID = "extra_tile_id"
+
+        fun createIntent(
+            context: Context,
+            appWidgetId: Int = 0,
+            tileId: String = "",
+        ): Intent = Intent(context, CommandPaletteActivity::class.java).apply {
+            putExtra(EXTRA_APP_WIDGET_ID, appWidgetId)
+            putExtra(EXTRA_TILE_ID, tileId)
         }
     }
 }
@@ -102,6 +139,7 @@ class CommandPaletteActivity : ComponentActivity() {
 @Composable
 private fun CommandPaletteScreen(
     container: AppContainer,
+    cardAppearance: ResolvedCardAppearance?,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -223,19 +261,63 @@ private fun CommandPaletteScreen(
             .padding(top = 64.dp, start = 16.dp, end = 16.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
+        var entered by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { entered = true }
+        val popScale by animateFloatAsState(
+            targetValue = if (entered) 1f else 0.95f,
+            animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+            label = "commandPaletteScale",
+        )
+        val popAlpha by animateFloatAsState(
+            targetValue = if (entered) 1f else 0f,
+            animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+            label = "commandPaletteAlpha",
+        )
+        val surfaceColor = if (cardAppearance != null) {
+            if (cardAppearance.surfaceStyle == SurfaceStyle.FRAMELESS) {
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)
+            } else {
+                val rawAlpha = ((cardAppearance.backgroundArgb ushr 24) and 0xFF) / 255f
+                Color(ColorMath.withAlpha(cardAppearance.backgroundArgb, maxOf(rawAlpha, 0.90f)))
+            }
+        } else {
+            MaterialTheme.colorScheme.surface.copy(alpha = RainPopupTokens.SurfaceAlpha)
+        }
+        val surfaceContentColor = if (cardAppearance != null && cardAppearance.surfaceStyle != SurfaceStyle.FRAMELESS) {
+            Color(cardAppearance.onSurfaceArgb)
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        }
+        val cornerRadius = cardAppearance?.cornerRadiusDp?.coerceIn(8, 28)?.dp ?: RainPopupTokens.CornerRadius
+        val borderStroke = if (cardAppearance != null) {
+            if (cardAppearance.borderWidthDp > 0f && cardAppearance.borderArgb != 0) {
+                val rimArgb = ColorMath.blendArgb(cardAppearance.borderArgb, 0xFFFFFFFF.toInt(), 0.24f)
+                BorderStroke(1.dp, Color(ColorMath.withAlpha(rimArgb, 0.48f)))
+            } else {
+                BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            }
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = RainPopupTokens.BorderAlpha))
+        }
+
         Surface(
             modifier = Modifier
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = popScale
+                    scaleY = popScale
+                    alpha = popAlpha
+                }
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
                     onClick = {},
                 ),
-            shape = RoundedCornerShape(RainPopupTokens.CornerRadius),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = RainPopupTokens.SurfaceAlpha),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = RainPopupTokens.BorderAlpha)),
+            shape = RoundedCornerShape(cornerRadius),
+            color = surfaceColor,
+            contentColor = surfaceContentColor,
+            border = borderStroke,
             shadowElevation = RainPopupTokens.ShadowElevation,
         ) {
             Column(modifier = Modifier.padding(14.dp)) {

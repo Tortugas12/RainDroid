@@ -3,6 +3,7 @@ package com.raindroid.app.ui.popup
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -36,6 +37,7 @@ import com.raindroid.app.core.design.BuiltInSkinPacks
 import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.RainDroidTheme
+import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.core.design.SurfaceStyle
 import com.raindroid.app.core.design.ThemeTokens
 import com.raindroid.app.core.ui.RainCard
@@ -61,28 +63,40 @@ class DeckPopupActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun finish() {
+        super.finish()
+        disableOsPopupTransition(isClose = true)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        disableOsPopupTransition()
         val folderId = intent.getStringExtra(EXTRA_FOLDER_ID).orEmpty()
-        val appWidgetId = intent.getIntExtra(EXTRA_APP_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        val tileId = intent.getStringExtra(EXTRA_TILE_ID).orEmpty()
         val anchorX = intent.sourceBounds?.centerX()
         val anchorY = intent.sourceBounds?.centerY()
         val container = (application as RainDroidApplication).container
+        val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
 
         setContent {
-            var themeTokens by remember { mutableStateOf<ThemeTokens?>(null) }
-            LaunchedEffect(appWidgetId) {
-                themeTokens = if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    container.widgetConfigRepository.getOrCreateConfig(appWidgetId).themeTokens
-                } else {
-                    val prefs = container.preferencesRepository.snapshot()
-                    BuiltInSkinPacks.resolveTokens(prefs.themePresetId, isSystemDark = true, customTokens = prefs.customThemeTokens)
+            var resolvedTheme by remember(tileId, isSystemDark) {
+                mutableStateOf(resolvePopupCardTheme(container, tileId, isSystemDark))
+            }
+            LaunchedEffect(tileId, isSystemDark) {
+                if (container.widgetConfigRepository.getCachedDashboardConfig() == null) {
+                    container.widgetConfigRepository.getOrCreateDashboardConfig()
+                    resolvedTheme = resolvePopupCardTheme(container, tileId, isSystemDark)
                 }
             }
 
-            RainDroidTheme(tokens = themeTokens) {
+            val (themeTokens, cardAppearance) = resolvedTheme
+            val themedTokens = cardAppearance?.let { themeTokens.copy(fontFamily = it.fontFamily) } ?: themeTokens
+
+            RainDroidTheme(tokens = themedTokens) {
                 DeckPopupOverlay(
                     folderId = folderId,
+                    cardAppearance = cardAppearance,
                     anchorX = anchorX,
                     anchorY = anchorY,
                     container = container,
@@ -99,11 +113,18 @@ class DeckPopupActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_FOLDER_ID = "extra_folder_id"
         private const val EXTRA_APP_WIDGET_ID = "extra_app_widget_id"
+        private const val EXTRA_TILE_ID = "extra_tile_id"
 
-        fun createIntent(context: Context, folderId: String, appWidgetId: Int): Intent {
+        fun createIntent(
+            context: Context,
+            folderId: String,
+            appWidgetId: Int,
+            tileId: String = "",
+        ): Intent {
             return Intent(context, DeckPopupActivity::class.java).apply {
                 putExtra(EXTRA_FOLDER_ID, folderId)
                 putExtra(EXTRA_APP_WIDGET_ID, appWidgetId)
+                putExtra(EXTRA_TILE_ID, tileId)
             }
         }
     }
@@ -112,6 +133,7 @@ class DeckPopupActivity : ComponentActivity() {
 @Composable
 private fun DeckPopupOverlay(
     folderId: String,
+    cardAppearance: ResolvedCardAppearance?,
     anchorX: Int?,
     anchorY: Int?,
     container: AppContainer,
@@ -138,6 +160,7 @@ private fun DeckPopupOverlay(
         anchorX = anchorX,
         anchorY = anchorY,
         maxPopupWidth = 460.dp,
+        cardAppearance = cardAppearance,
         headerActions = {
             TextButton(onClick = { onEditFolder(effectiveFolderId) }) {
                 Text(text = "Edit")

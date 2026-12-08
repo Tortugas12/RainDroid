@@ -156,15 +156,14 @@ fun InteractiveGridCanvas(
     val density = LocalDensity.current
     var ghost by remember { mutableStateOf<DragGhostState?>(null) }
 
-    val containerBg = when (config.containerSurfaceStyle) {
+    val containerBg = when (config.containerSurfaceStyle.normalizedForGlance()) {
         SurfaceStyle.FRAMELESS -> Color.Transparent
         SurfaceStyle.FROSTED_GLASS -> Color(
             ColorMath.withAlpha(ColorMath.parseHex(tokens.backgroundHex), tokens.surfaceAlpha.coerceIn(0.35f, 0.85f)),
         )
-        SurfaceStyle.SOLID_CARD, SurfaceStyle.IMAGE_BACKDROP -> Color(
+        else -> Color(
             ColorMath.withAlpha(ColorMath.parseHex(tokens.backgroundHex), tokens.surfaceAlpha.coerceIn(0.85f, 1f)),
         )
-        SurfaceStyle.GRADIENT -> Color.Transparent
     }
 
     Column(
@@ -183,23 +182,12 @@ fun InteractiveGridCanvas(
         val containerMod = Modifier
             .fillMaxWidth()
             .clip(containerShape)
+            .background(containerBg)
             .let { m ->
-                when (config.containerSurfaceStyle) {
-                    SurfaceStyle.GRADIENT -> m.background(
-                        Brush.linearGradient(
-                            listOf(
-                                Color(ColorMath.parseHex(tokens.backgroundHex)),
-                                Color(ColorMath.parseHex(tokens.gradientEndHex)),
-                            ),
-                        ),
-                    )
-                    else -> m.background(containerBg)
-                }
-            }
-            .let { m ->
-                if (config.containerSurfaceStyle != SurfaceStyle.FRAMELESS && tokens.borderWidthDp > 0f) {
+                if (config.containerSurfaceStyle.normalizedForGlance() != SurfaceStyle.FRAMELESS && tokens.borderWidthDp > 0f) {
+                    val rimArgb = ColorMath.blendArgb(ColorMath.parseHex(tokens.borderHex), 0xFFFFFFFF.toInt(), 0.24f)
                     m.border(
-                        BorderStroke(tokens.borderWidthDp.dp, Color(ColorMath.parseHex(tokens.borderHex))),
+                        BorderStroke(1.dp, Color(ColorMath.withAlpha(rimArgb, 0.48f))),
                         containerShape,
                     )
                 } else {
@@ -385,21 +373,18 @@ private fun DirectManipulationTileBox(
             .fillMaxSize()
             .clip(shape)
             .let { m ->
-                when {
-                    isFrameless -> m
-                    appearance.surfaceStyle == SurfaceStyle.GRADIENT -> m.background(
-                        Brush.linearGradient(listOf(Color(appearance.backgroundArgb), Color(appearance.gradientEndArgb))),
-                    )
-                    else -> m.background(Color(appearance.backgroundArgb))
-                }
+                if (isFrameless) m else m.background(Color(appearance.backgroundArgb))
             }
             .let { m ->
                 when {
                     isSelected -> m.border(BorderStroke(2.dp, accent), shape)
-                    !isFrameless -> m.border(
-                        BorderStroke(1.dp, Color(ColorMath.withAlpha(appearance.borderArgb, 0.45f))),
-                        shape,
-                    )
+                    !isFrameless && appearance.borderWidthDp > 0f && appearance.borderArgb != 0 -> {
+                        val rimArgb = ColorMath.blendArgb(appearance.borderArgb, 0xFFFFFFFF.toInt(), 0.24f)
+                        m.border(
+                            BorderStroke(1.dp, Color(ColorMath.withAlpha(rimArgb, 0.48f))),
+                            shape,
+                        )
+                    }
                     else -> m
                 }
             }
@@ -647,7 +632,6 @@ private fun LiveTilePreviewContent(
                     color = muted,
                     fontFamily = family,
                     fontSize = (9f * scale).sp,
-                    letterSpacing = appearance.letterSpacingSp.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -823,76 +807,150 @@ private fun LiveTilePreviewContent(
             WidgetModuleType.MEDIA -> {
                 val track = liveData.mediaTrack
                 val statusLabel = if (track.isPlaying) "Playing" else "Paused"
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                val progress = if (track.durationMs > 0L) {
+                    (track.positionMs.toFloat() / track.durationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0.35f
+                }
+                val btnInk = if (androidx.core.graphics.ColorUtils.calculateLuminance(appearance.accentArgb) > 0.45) {
+                    Color(0xFF0F172A)
+                } else {
+                    Color(0xFFF8FAFC)
+                }
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = accent.copy(alpha = 0.20f),
-                        modifier = Modifier.size(32.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(RainDroidIcons.Play),
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = track.title.ifBlank { "Ready to Play" },
-                            color = onSurface,
-                            fontFamily = family,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = (12f * scale).sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = track.artist.ifBlank { track.source.displayName },
-                            color = muted,
-                            fontFamily = family,
-                            fontSize = (10f * scale).sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = accent.copy(alpha = 0.18f),
+                            shape = RoundedCornerShape(10.dp),
+                            color = accent.copy(alpha = 0.20f),
+                            modifier = Modifier.size(34.dp),
                         ) {
-                            Text(
-                                text = "${track.source.displayName.take(12)} · $statusLabel",
-                                color = accent,
-                                fontFamily = family,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 9.sp,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painter = painterResource(RainDroidIcons.Play),
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
-                    }
-                    val btnInk = if (androidx.core.graphics.ColorUtils.calculateLuminance(appearance.accentArgb) > 0.45) {
-                        Color(0xFF0F172A)
-                    } else {
-                        Color(0xFFF8FAFC)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.title.ifBlank { "Ready to Play" },
+                                color = onSurface,
+                                fontFamily = family,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = (12f * scale).sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = track.artist.ifBlank { track.source.displayName },
+                                color = muted,
+                                fontFamily = family,
+                                fontSize = (10f * scale).sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = accent.copy(alpha = 0.18f),
+                            ) {
+                                Text(
+                                    text = "${track.source.displayName.take(12)} · $statusLabel",
+                                    color = accent,
+                                    fontFamily = family,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 8.5.sp,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                        if (tile.colSpan >= 3) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(onSurface.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(RainDroidIcons.SkipPrev),
+                                        contentDescription = null,
+                                        tint = onSurface,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(accent),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(if (track.isPlaying) RainDroidIcons.Pause else RainDroidIcons.Play),
+                                        contentDescription = null,
+                                        tint = btnInk,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(onSurface.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(RainDroidIcons.SkipNext),
+                                        contentDescription = null,
+                                        tint = onSurface,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(accent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(if (track.isPlaying) RainDroidIcons.Pause else RainDroidIcons.Play),
+                                    contentDescription = null,
+                                    tint = btnInk,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                        }
                     }
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(accent),
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(onSurface.copy(alpha = 0.16f)),
                     ) {
-                        Icon(
-                            painter = painterResource(if (track.isPlaying) RainDroidIcons.Pause else RainDroidIcons.Play),
-                            contentDescription = null,
-                            tint = btnInk,
-                            modifier = Modifier.size(14.dp),
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progress)
+                                .height(3.dp)
+                                .background(accent),
                         )
                     }
                 }
@@ -1045,10 +1103,10 @@ private fun LiveTilePreviewContent(
                 val launchableItems = folderItems.filter {
                     it.itemType == DeckItemType.APP.name || it.itemType == DeckItemType.SHORTCUT.name
                 }
-                val showLauncherStrip = dockCfg.cardStyle == QuickDockCardStyle.LAUNCHER_STRIP &&
-                    launchableItems.isNotEmpty() &&
-                    slotHeightDp >= com.raindroid.app.widget.TileSizeClass.COMPACT_HEIGHT_MAX_DP
-                if (!showLauncherStrip) {
+                val hasNestedWidgets = folderItems.any {
+                    it.itemType == DeckItemType.INTERNAL_WIDGET.name || it.itemType == DeckItemType.EXTERNAL_APPWIDGET_HOOK.name
+                }
+                if (dockCfg.cardStyle == QuickDockCardStyle.COMPACT_BUTTON) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1087,75 +1145,87 @@ private fun LiveTilePreviewContent(
                             modifier = Modifier.size(14.dp),
                         )
                     }
+                } else if (launchableItems.isEmpty() && !hasNestedWidgets) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(folderTint.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(RainDroidIcons.byKey(folder?.iconName)),
+                                contentDescription = null,
+                                tint = folderTint,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Text(
+                            text = "Tap to pick apps",
+                            color = muted,
+                            fontFamily = family,
+                            fontSize = (11f * scale).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 } else {
-                    val visibleApps = launchableItems.take(dockCfg.maxSlots.coerceIn(1, 5))
+                    val cols = (tile.colSpan.coerceIn(1, 6) * 2).coerceIn(2, 6)
+                    val rows = (slotHeightDp / 42f).toInt().coerceIn(1, 3)
+                    val cap = (cols * rows).coerceAtMost(dockCfg.maxSlots.coerceIn(2, 12))
+                    val needsOverflow = launchableItems.size > cap || hasNestedWidgets
+                    val appSlots = if (needsOverflow) (cap - 1).coerceAtLeast(1) else cap
+                    val visibleApps = launchableItems.take(appSlots)
+                    val extraCount = (launchableItems.size - visibleApps.size).coerceAtLeast(0) +
+                        folderItems.count {
+                            it.itemType == DeckItemType.INTERNAL_WIDGET.name || it.itemType == DeckItemType.EXTERNAL_APPWIDGET_HOOK.name
+                        }
+                    val slotEntries = buildList<String?> {
+                        visibleApps.forEach { add(it.label.take(1).uppercase(locale)) }
+                        if (needsOverflow) add("+${extraCount.coerceAtLeast(1)}")
+                    }
+                    val gridRows = slotEntries.chunked(cols)
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            visibleApps.forEach { item ->
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(32.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(onSurface.copy(alpha = 0.08f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = item.label.take(1).uppercase(locale),
-                                        color = folderTint,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                    )
+                        gridRows.forEach { rowEntries ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                rowEntries.forEach { badge ->
+                                    val isOverflow = badge != null && badge.startsWith("+")
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(32.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (isOverflow) folderTint.copy(alpha = 0.22f)
+                                                else onSurface.copy(alpha = 0.08f),
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = badge.orEmpty(),
+                                            color = folderTint,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                                repeat(cols - rowEntries.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(1.dp, Color(ColorMath.withAlpha(appearance.borderArgb, 0.35f)), RoundedCornerShape(10.dp))
-                                .background(Color(ColorMath.withAlpha(appearance.backgroundArgb, 0.92f)))
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(folderTint.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    painter = painterResource(RainDroidIcons.byKey(folder?.iconName)),
-                                    contentDescription = null,
-                                    tint = folderTint,
-                                    modifier = Modifier.size(13.dp),
-                                )
-                            }
-                            Text(
-                                text = "Open Dock",
-                                color = onSurface,
-                                fontFamily = family,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = (11f * scale).sp,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Icon(
-                                painter = painterResource(RainDroidIcons.ChevronRight),
-                                contentDescription = null,
-                                tint = muted,
-                                modifier = Modifier.size(13.dp),
-                            )
                         }
                     }
                 }

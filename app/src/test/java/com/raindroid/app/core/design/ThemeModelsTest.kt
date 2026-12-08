@@ -1,6 +1,12 @@
 package com.raindroid.app.core.design
 
+import com.raindroid.app.widget.GridCanvasSpec
+import com.raindroid.app.widget.GridLayoutReducer
+import com.raindroid.app.widget.GridTileSpec
+import com.raindroid.app.widget.WidgetModuleType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -56,7 +62,7 @@ class ThemeModelsTest {
         assertEquals(FontFamilyChoice.MONO, resolved.fontFamily)
         assertEquals(TextScaleChoice.DISPLAY, resolved.textScale)
         assertEquals(HorizontalAlignChoice.CENTER, resolved.horizontalAlignment)
-        assertEquals(1.5f, resolved.letterSpacingSp, 0.001f)
+        assertEquals(0.0f, resolved.letterSpacingSp, 0.001f)
         assertEquals(false, resolved.showHeader)
         assertEquals("HUD Core", resolved.customTitle)
     }
@@ -65,15 +71,113 @@ class ThemeModelsTest {
     fun clampedTokensEnforceSafeRanges() {
         val raw = ThemeTokens(
             surfaceAlpha = 5.0f,
-            borderWidthDp = -2.0f,
+            borderWidthDp = 2.5f,
             cornerRadiusDp = 999,
             backdropScrimAlpha = 1.5f,
             letterSpacingSp = 12f,
         ).clamped()
         assertEquals(1.0f, raw.surfaceAlpha, 0.001f)
-        assertEquals(0.0f, raw.borderWidthDp, 0.001f)
+        assertEquals(1.0f, raw.borderWidthDp, 0.001f)
         assertEquals(36, raw.cornerRadiusDp)
         assertEquals(0.9f, raw.backdropScrimAlpha, 0.001f)
-        assertEquals(4.0f, raw.letterSpacingSp, 0.001f)
+        assertEquals(0.0f, raw.letterSpacingSp, 0.001f)
+
+        val zeroBorder = ThemeTokens(borderWidthDp = -2.0f).clamped()
+        assertEquals(0.0f, zeroBorder.borderWidthDp, 0.001f)
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun glanceParityNormalizesLegacySurfaceAndFont() {
+        val tokens = BuiltInSkinPacks.frostedGlassDeck.themeTokens.copy(
+            fontFamily = FontFamilyChoice.CONDENSED,
+        )
+        val resolved = ColorMath.resolveCardAppearance(
+            tokens = tokens,
+            containerStyle = SurfaceStyle.IMAGE_BACKDROP,
+            override = CardStyleOverride(surfaceStyle = SurfaceStyle.GRADIENT),
+        )
+        assertEquals(SurfaceStyle.SOLID_CARD, resolved.surfaceStyle)
+        assertEquals(FontFamilyChoice.SANS, resolved.fontFamily)
+        assertEquals(0f, resolved.letterSpacingSp, 0.001f)
+    }
+
+    @Test
+    fun defaultCardSurfaceStyleInheritsWhenContainerIsFrameless() {
+        val tokens = BuiltInSkinPacks.frostedGlassDeck.themeTokens
+        val resolved = ColorMath.resolveCardAppearance(
+            tokens = tokens,
+            containerStyle = SurfaceStyle.FRAMELESS,
+            override = null,
+        )
+        assertEquals(SurfaceStyle.FROSTED_GLASS, resolved.surfaceStyle)
+        assertEquals(1.0f, resolved.borderWidthDp, 0.001f)
+    }
+
+    @Test
+    fun isModifiedFromDefaultDetectsPristineVsEditedPack() {
+        val pack = BuiltInSkinPacks.frostedGlassDeck
+        assertFalse(BuiltInSkinPacks.isModifiedFromDefault(pack.themeTokens, pack.containerSurfaceStyle))
+        assertTrue(
+            BuiltInSkinPacks.isModifiedFromDefault(
+                pack.themeTokens.copy(accentHex = "#F43F5E"),
+                pack.containerSurfaceStyle,
+            ),
+        )
+        assertTrue(
+            BuiltInSkinPacks.isModifiedFromDefault(
+                pack.themeTokens.copy(surfaceAlpha = 0.55f),
+                pack.containerSurfaceStyle,
+            ),
+        )
+        assertTrue(
+            BuiltInSkinPacks.isModifiedFromDefault(
+                pack.themeTokens.copy(cornerRadiusDp = 12),
+                pack.containerSurfaceStyle,
+            ),
+        )
+    }
+
+    @Test
+    fun clearAndApplyCardVisualOverridesWorkCleanly() {
+        val spec = GridCanvasSpec(
+            tiles = listOf(
+                GridTileSpec(
+                    id = "t1",
+                    moduleType = WidgetModuleType.CLOCK,
+                    col = 0,
+                    row = 0,
+                    styleOverride = CardStyleOverride(
+                        surfaceStyle = SurfaceStyle.SOLID_CARD,
+                        customTitle = "My Clock",
+                    ),
+                ),
+                GridTileSpec(
+                    id = "t2",
+                    moduleType = WidgetModuleType.WEATHER,
+                    col = 2,
+                    row = 0,
+                    styleOverride = CardStyleOverride(
+                        surfaceStyle = SurfaceStyle.FRAMELESS,
+                    ),
+                ),
+            ),
+        )
+        val cleared = GridLayoutReducer.clearAllCardVisualOverrides(spec)
+        assertEquals(CardStyleOverride(customTitle = "My Clock"), cleared.tiles[0].styleOverride)
+        assertNull(cleared.tiles[1].styleOverride)
+
+        val applied = GridLayoutReducer.applyCardVisualStyleToAll(
+            cleared,
+            CardStyleOverride(
+                surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+                cornerRadiusDp = 24,
+                customTitle = "Should Not Copy",
+            ),
+        )
+        assertEquals(SurfaceStyle.FROSTED_GLASS, applied.tiles[0].styleOverride?.surfaceStyle)
+        assertEquals("My Clock", applied.tiles[0].styleOverride?.customTitle)
+        assertEquals(24, applied.tiles[1].styleOverride?.cornerRadiusDp)
+        assertNull(applied.tiles[1].styleOverride?.customTitle)
     }
 }

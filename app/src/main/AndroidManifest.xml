@@ -193,53 +193,17 @@
             android:name=".widget.PinWidgetConfirmedReceiver"
             android:exported="false" />
 
-        <!-- Glance Widget Receivers (4 Archetypes) -->
+        <!-- Glance Widget Receiver (Canonical RainDroid Dashboard) -->
         <receiver
             android:name=".widget.FullDeckReceiver"
             android:exported="true"
-            android:label="@string/widget_label_full_deck">
+            android:label="RainDroid Dashboard">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_info_full_deck" />
-        </receiver>
-
-        <receiver
-            android:name=".widget.ModularGridReceiver"
-            android:exported="true"
-            android:label="@string/widget_label_modular_grid">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_modular_grid" />
-        </receiver>
-
-        <receiver
-            android:name=".widget.SmartFolderTileReceiver"
-            android:exported="true"
-            android:label="@string/widget_label_smart_folder">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_smart_folder" />
-        </receiver>
-
-        <receiver
-            android:name=".widget.CommandPillReceiver"
-            android:exported="true"
-            android:label="@string/widget_label_command_pill">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info_command_pill" />
         </receiver>
 
     </application>

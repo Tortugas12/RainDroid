@@ -90,7 +90,8 @@ enum class StackPagerStyle(val displayName: String) {
 @Serializable
 data class QuickDockTileConfig(
     val cardStyle: QuickDockCardStyle = QuickDockCardStyle.LAUNCHER_STRIP,
-    val maxSlots: Int = 4,
+    val maxSlots: Int = 8,
+    val showAppLabels: Boolean = false,
 )
 
 @Serializable
@@ -100,7 +101,7 @@ data class WeatherTileConfig(
 
 @Serializable
 data class MediaTileConfig(
-    val showBlurredArtworkBackdrop: Boolean = false,
+    val showBlurredArtworkBackdrop: Boolean = true,
 )
 
 @Serializable
@@ -428,6 +429,28 @@ object GridLayoutReducer {
             },
         )
     }
+
+    fun clearAllCardVisualOverrides(spec: GridCanvasSpec): GridCanvasSpec =
+        spec.copy(
+            tiles = spec.tiles.map { tile ->
+                tile.copy(styleOverride = tile.styleOverride?.clearedVisualOverrides())
+            },
+        )
+
+    fun applyCardVisualStyleToAll(
+        spec: GridCanvasSpec,
+        sourceOverride: CardStyleOverride?,
+    ): GridCanvasSpec = spec.copy(
+        tiles = spec.tiles.map { tile ->
+            val existingTitle = tile.styleOverride?.customTitle
+            val next = if (sourceOverride == null || !sourceOverride.hasVisualOverrides()) {
+                if (existingTitle != null) CardStyleOverride(customTitle = existingTitle) else null
+            } else {
+                sourceOverride.copy(customTitle = existingTitle)
+            }
+            tile.copy(styleOverride = next)
+        },
+    )
 
     fun updateTileCustomConfig(
         spec: GridCanvasSpec,

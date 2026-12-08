@@ -14,6 +14,7 @@ import com.raindroid.app.data.db.WidgetConfigDao
 import com.raindroid.app.data.db.WidgetConfigEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -36,6 +37,15 @@ class WidgetConfigRepository(
     private val savedWidgetDesignDao: SavedWidgetDesignDao,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    companion object {
+        const val DASHBOARD_WIDGET_ID = 0
+    }
+
+    @Volatile
+    private var cachedDashboard: DecodedWidgetConfig? = null
+
+    fun getCachedDashboardConfig(): DecodedWidgetConfig? = cachedDashboard
 
     val configsFlow: Flow<List<WidgetConfigEntity>> = widgetConfigDao.observeAll()
     val customPresetsFlow: Flow<List<StylePresetEntity>> = stylePresetDao.observeAll()
@@ -75,7 +85,47 @@ class WidgetConfigRepository(
         return created
     }
 
+    suspend fun getOrCreateDashboardConfig(defaultFolderId: String? = null): DecodedWidgetConfig {
+        val existing = widgetConfigDao.getById(DASHBOARD_WIDGET_ID)
+        if (existing != null) {
+            return decode(existing).also { cachedDashboard = it }
+        }
+        val migrated = widgetConfigDao.getAll()
+            .maxByOrNull { it.updatedAtEpochMs }
+            ?.let { decode(it).copy(appWidgetId = DASHBOARD_WIDGET_ID) }
+        val created = migrated ?: buildDefaultConfig(
+            appWidgetId = DASHBOARD_WIDGET_ID,
+            archetype = WidgetArchetype.FULL_DECK,
+            skinPack = BuiltInSkinPacks.frostedGlassDeck,
+            defaultFolderId = defaultFolderId,
+        )
+        saveDashboardConfig(created)
+        return created
+    }
+
+    fun observeDashboardConfig(): Flow<DecodedWidgetConfig?> {
+        return widgetConfigDao.observeById(DASHBOARD_WIDGET_ID)
+            .map { entity -> entity?.let { decode(it) } }
+            .onEach { decoded ->
+                if (decoded != null) {
+                    cachedDashboard = decoded
+                }
+            }
+    }
+
+    suspend fun saveDashboardConfig(config: DecodedWidgetConfig) {
+        val normalized = config.copy(
+            appWidgetId = DASHBOARD_WIDGET_ID,
+            updatedAtEpochMs = System.currentTimeMillis(),
+        )
+        cachedDashboard = normalized
+        widgetConfigDao.upsert(encode(normalized))
+    }
+
     suspend fun saveConfig(config: DecodedWidgetConfig) {
+        if (config.appWidgetId == DASHBOARD_WIDGET_ID) {
+            cachedDashboard = config
+        }
         widgetConfigDao.upsert(encode(config))
     }
 

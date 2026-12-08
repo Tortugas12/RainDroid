@@ -87,58 +87,49 @@ fun RainDroidTheme(
         )
     }
 
-    val family = resolved.fontFamily.toComposeFontFamily()
+    val family = resolved.fontFamily.normalizedForGlance().toComposeFontFamily()
     val scale = resolved.textScale.multiplier
-    val tracking = resolved.letterSpacingSp.sp
 
     val typography = Typography(
         displaySmall = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Light,
             fontSize = (32f * scale).sp,
-            letterSpacing = tracking,
         ),
         headlineSmall = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.SemiBold,
             fontSize = (22f * scale).sp,
-            letterSpacing = tracking,
         ),
         titleMedium = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.SemiBold,
             fontSize = (16f * scale).sp,
-            letterSpacing = tracking,
         ),
         titleSmall = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Medium,
             fontSize = (14f * scale).sp,
-            letterSpacing = tracking,
         ),
         bodyMedium = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Normal,
             fontSize = (14f * scale).sp,
-            letterSpacing = tracking,
         ),
         bodySmall = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Normal,
             fontSize = (12f * scale).sp,
-            letterSpacing = tracking,
         ),
         labelLarge = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Medium,
             fontSize = (13f * scale).sp,
-            letterSpacing = tracking,
         ),
         labelMedium = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Medium,
             fontSize = (11f * scale).sp,
-            letterSpacing = tracking,
         ),
     )
 

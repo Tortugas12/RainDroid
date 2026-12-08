@@ -278,7 +278,7 @@ class RainDroidGlanceWidgetTest {
         onNode(hasText("25:00")).assertExists()
         onNode(hasText("82%")).assertExists()
         onNode(hasText("Deep Focus")).assertExists()
-        onNode(hasText("Open Dock")).assertExists()
+        onNode(hasContentDescription("Spotify")).assertExists()
     }
 
     @Test
@@ -296,7 +296,6 @@ class RainDroidGlanceWidgetTest {
         }
         onNode(hasContentDescription("Spotify")).assertExists()
         onNode(hasContentDescription("GitHub")).assertExists()
-        onNode(hasText("Open Dock")).assertExists()
     }
 
     @Test
@@ -328,7 +327,7 @@ class RainDroidGlanceWidgetTest {
         }
         onNode(hasContentDescription("Spotify")).assertExists()
         onNode(hasContentDescription("GitHub")).assertExists()
-        onNode(hasText("Open Dock")).assertExists()
+        onNode(hasText("+1")).assertExists()
         onNode(hasText("+1 Dock")).assertDoesNotExist()
         onNode(hasText("Hidden Telemetry")).assertDoesNotExist()
     }
@@ -600,11 +599,10 @@ class RainDroidGlanceWidgetTest {
         }
         onNode(hasContentDescription("Spotify")).assertExists()
         onNode(hasContentDescription("GitHub")).assertExists()
-        onNode(hasText("Open Dock")).assertExists()
     }
 
     @Test
-    fun quickDockLauncherStripCollapsesToCompactButtonWhenCramped() = runGlanceAppWidgetUnitTest {
+    fun quickDockLauncherStripKeepsIconsVisibleAtCompactHeight() = runGlanceAppWidgetUnitTest {
         setAppWidgetSize(DpSize(340.dp, 64.dp))
         val snap = buildSnapshot(
             archetype = WidgetArchetype.MODULAR_GRID,
@@ -633,7 +631,35 @@ class RainDroidGlanceWidgetTest {
         provideComposable {
             RainDroidWidgetBody(snapshot = snap, expandedFolderId = null)
         }
-        onNode(hasText("Open Dock")).assertExists()
-        onNode(hasContentDescription("Spotify")).assertDoesNotExist()
+        onNode(hasContentDescription("Spotify")).assertExists()
+        onNode(hasContentDescription("GitHub")).assertExists()
+    }
+
+    @Test
+    fun squareMediaTileRendersFullTransportControls() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(180.dp, 180.dp))
+        val snap = buildSnapshot(
+            archetype = WidgetArchetype.MODULAR_GRID,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = GridCanvasSpec(
+                columnsPhone = 2,
+                tiles = listOf(
+                    GridTileSpec(
+                        id = "media_sq",
+                        moduleType = WidgetModuleType.MEDIA,
+                        col = 0,
+                        row = 0,
+                        colSpan = 2,
+                        rowSpan = 2,
+                    ),
+                ),
+            ),
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = snap, expandedFolderId = null)
+        }
+        onNode(hasContentDescription("Previous")).assertExists()
+        onNode(hasContentDescription("Pause")).assertExists()
+        onNode(hasContentDescription("Next")).assertExists()
     }
 }

@@ -12,8 +12,19 @@ enum class SurfaceStyle(val displayName: String) {
     FRAMELESS("Frameless"),
     FROSTED_GLASS("Frosted Glass"),
     SOLID_CARD("Solid Card"),
+    @Deprecated("Normalized to Glance-native equivalents")
     GRADIENT("Gradient"),
-    IMAGE_BACKDROP("Image Backdrop"),
+    @Deprecated("Normalized to Glance-native equivalents")
+    IMAGE_BACKDROP("Image Backdrop");
+
+    fun normalizedForGlance(): SurfaceStyle = when (this) {
+        FRAMELESS, FROSTED_GLASS, SOLID_CARD -> this
+        GRADIENT, IMAGE_BACKDROP -> SOLID_CARD
+    }
+
+    companion object {
+        val glanceSupported: List<SurfaceStyle> = listOf(FRAMELESS, FROSTED_GLASS, SOLID_CARD)
+    }
 }
 
 @Serializable
@@ -29,7 +40,17 @@ enum class FontFamilyChoice(val displayName: String) {
     SANS("Sans Serif"),
     MONO("Monospace"),
     SERIF("Editorial Serif"),
-    CONDENSED("Condensed"),
+    @Deprecated("Normalized to Glance-native equivalents")
+    CONDENSED("Condensed");
+
+    fun normalizedForGlance(): FontFamilyChoice = when (this) {
+        SANS, MONO, SERIF -> this
+        CONDENSED -> SANS
+    }
+
+    companion object {
+        val glanceSupported: List<FontFamilyChoice> = listOf(SANS, MONO, SERIF)
+    }
 }
 
 @Serializable
@@ -89,13 +110,18 @@ data class ThemeTokens(
     val letterSpacingSp: Float = 0f,
     val meterStyle: MeterStyle = MeterStyle.LINEAR_BAR,
     val isDark: Boolean = true,
+    val defaultCardSurfaceStyle: SurfaceStyle? = null,
+    val defaultShowHeader: Boolean = false,
+    val defaultShowIcons: Boolean = true,
+    val defaultDensity: DensityChoice = DensityChoice.STANDARD,
+    val baseSkinPackId: String? = null,
 ) {
     fun clamped(): ThemeTokens = copy(
         surfaceAlpha = surfaceAlpha.coerceIn(0f, 1f),
-        borderWidthDp = borderWidthDp.coerceIn(0f, 4f),
+        borderWidthDp = if (borderWidthDp > 0f) 1f else 0f,
         cornerRadiusDp = cornerRadiusDp.coerceIn(0, 36),
         backdropScrimAlpha = backdropScrimAlpha.coerceIn(0f, 0.9f),
-        letterSpacingSp = letterSpacingSp.coerceIn(-0.5f, 4f),
+        letterSpacingSp = 0f,
     )
 }
 
@@ -117,26 +143,63 @@ data class CardStyleOverride(
     val horizontalAlignment: HorizontalAlignChoice = HorizontalAlignChoice.START,
     val meterStyle: MeterStyle? = null,
     val density: DensityChoice = DensityChoice.STANDARD,
+    val showHeaderOverride: Boolean? = null,
+    val showIconsOverride: Boolean? = null,
+    val densityOverride: DensityChoice? = null,
 ) {
-    fun effectiveSurfaceStyle(fallback: SurfaceStyle): SurfaceStyle = surfaceStyle ?: fallback
+    fun effectiveSurfaceStyle(fallback: SurfaceStyle): SurfaceStyle =
+        (surfaceStyle ?: fallback).normalizedForGlance()
+
+    fun effectiveSurfaceStyle(tokens: ThemeTokens, containerStyle: SurfaceStyle): SurfaceStyle =
+        (surfaceStyle ?: tokens.defaultCardSurfaceStyle ?: containerStyle).normalizedForGlance()
+
     fun effectiveBackgroundHex(tokens: ThemeTokens): String = backgroundHex ?: tokens.surfaceHex
     fun effectiveGradientEndHex(tokens: ThemeTokens): String = gradientEndHex ?: tokens.gradientEndHex
     fun effectiveAlpha(tokens: ThemeTokens, containerStyle: SurfaceStyle): Float {
-        val style = effectiveSurfaceStyle(containerStyle)
+        val style = effectiveSurfaceStyle(tokens, containerStyle)
         if (style == SurfaceStyle.FRAMELESS) return 0f
         return (backgroundAlpha ?: tokens.surfaceAlpha).coerceIn(0f, 1f)
     }
     fun effectiveBorderWidthDp(tokens: ThemeTokens, containerStyle: SurfaceStyle): Float {
-        val style = effectiveSurfaceStyle(containerStyle)
+        val style = effectiveSurfaceStyle(tokens, containerStyle)
         if (style == SurfaceStyle.FRAMELESS) return 0f
-        return (borderWidthDp ?: tokens.borderWidthDp).coerceIn(0f, 4f)
+        return if ((borderWidthDp ?: tokens.borderWidthDp) > 0f) 1f else 0f
     }
     fun effectiveBorderHex(tokens: ThemeTokens): String = borderHex ?: tokens.borderHex
     fun effectiveCornerRadiusDp(tokens: ThemeTokens): Int = (cornerRadiusDp ?: tokens.cornerRadiusDp).coerceIn(0, 36)
-    fun effectiveFontFamily(tokens: ThemeTokens): FontFamilyChoice = fontFamily ?: tokens.fontFamily
+    fun effectiveFontFamily(tokens: ThemeTokens): FontFamilyChoice =
+        (fontFamily ?: tokens.fontFamily).normalizedForGlance()
     fun effectiveTextScale(tokens: ThemeTokens): TextScaleChoice = textScale ?: tokens.textScale
-    fun effectiveLetterSpacingSp(tokens: ThemeTokens): Float = (letterSpacingSp ?: tokens.letterSpacingSp).coerceIn(-0.5f, 4f)
+    fun effectiveLetterSpacingSp(tokens: ThemeTokens): Float = 0f
     fun effectiveMeterStyle(tokens: ThemeTokens): MeterStyle = meterStyle ?: tokens.meterStyle
+    fun effectiveShowHeader(tokens: ThemeTokens): Boolean =
+        showHeaderOverride ?: if (showHeader) true else tokens.defaultShowHeader
+    fun effectiveShowIcons(tokens: ThemeTokens): Boolean =
+        showIconsOverride ?: if (!showIcons) false else tokens.defaultShowIcons
+    fun effectiveDensity(tokens: ThemeTokens): DensityChoice =
+        densityOverride ?: if (density != DensityChoice.STANDARD) density else tokens.defaultDensity
+
+    fun hasVisualOverrides(): Boolean =
+        surfaceStyle != null ||
+            backgroundHex != null ||
+            gradientEndHex != null ||
+            backgroundAlpha != null ||
+            borderHex != null ||
+            borderWidthDp != null ||
+            cornerRadiusDp != null ||
+            fontFamily != null ||
+            textScale != null ||
+            meterStyle != null ||
+            showHeaderOverride != null ||
+            showIconsOverride != null ||
+            densityOverride != null ||
+            horizontalAlignment != HorizontalAlignChoice.START ||
+            showHeader ||
+            !showIcons ||
+            density != DensityChoice.STANDARD
+
+    fun clearedVisualOverrides(): CardStyleOverride? =
+        if (customTitle != null) CardStyleOverride(customTitle = customTitle) else null
 }
 
 @Serializable
@@ -418,7 +481,7 @@ object ColorMath {
         override: CardStyleOverride?,
     ): ResolvedCardAppearance {
         val eff = override ?: CardStyleOverride()
-        val style = eff.effectiveSurfaceStyle(containerStyle)
+        val style = eff.effectiveSurfaceStyle(tokens, containerStyle)
         val alpha = eff.effectiveAlpha(tokens, containerStyle)
         val bgBase = parseHex(eff.effectiveBackgroundHex(tokens), 0xFF161B22.toInt())
         val bgArgb = withAlpha(bgBase, alpha)
@@ -454,12 +517,12 @@ object ColorMath {
             accentArgb = accent,
             fontFamily = eff.effectiveFontFamily(tokens),
             textScale = eff.effectiveTextScale(tokens),
-            letterSpacingSp = eff.effectiveLetterSpacingSp(tokens),
+            letterSpacingSp = 0f,
             horizontalAlignment = eff.horizontalAlignment,
             meterStyle = eff.effectiveMeterStyle(tokens),
-            density = eff.density,
-            showHeader = eff.showHeader,
-            showIcons = eff.showIcons,
+            density = eff.effectiveDensity(tokens),
+            showHeader = eff.effectiveShowHeader(tokens),
+            showIcons = eff.effectiveShowIcons(tokens),
             customTitle = eff.customTitle,
         )
     }

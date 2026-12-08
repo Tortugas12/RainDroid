@@ -44,32 +44,46 @@ object WidgetDirectIntents {
         )
     }
 
-    fun openMediaHub(appContext: Context?, appWidgetId: Int): Action {
+    fun openMediaHub(appContext: Context?, appWidgetId: Int, tileId: String = ""): Action {
         if (appContext != null) {
-            val intent = MediaHubPopupActivity.createIntent(appContext, appWidgetId)
+            val intent = MediaHubPopupActivity.createIntent(appContext, appWidgetId, tileId)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             return actionStartActivity(intent)
         }
         return actionRunCallback<OpenMediaHubActionCallback>(
-            actionParametersOf(WidgetActionKeys.APP_WIDGET_ID to appWidgetId),
+            actionParametersOf(
+                WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+                WidgetActionKeys.TILE_ID to tileId,
+            ),
         )
     }
 
-    fun openCommandPalette(appContext: Context?): Action {
+    fun openCommandPalette(appContext: Context?, appWidgetId: Int = 0, tileId: String = ""): Action {
         if (appContext != null) {
-            val intent = Intent(appContext, CommandPaletteActivity::class.java)
+            val intent = CommandPaletteActivity.createIntent(appContext, appWidgetId, tileId)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             return actionStartActivity(intent)
         }
-        return actionRunCallback<OpenCommandPaletteActionCallback>()
+        return actionRunCallback<OpenCommandPaletteActionCallback>(
+            actionParametersOf(
+                WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+                WidgetActionKeys.TILE_ID to tileId,
+            ),
+        )
     }
 
-    fun openSmartFolder(appContext: Context?, folderId: String, appWidgetId: Int): Action {
+    fun openSmartFolder(
+        appContext: Context?,
+        folderId: String,
+        appWidgetId: Int,
+        tileId: String = "",
+    ): Action {
         if (appContext != null) {
             val intent = DeckPopupActivity.createIntent(
                 context = appContext,
                 folderId = folderId,
                 appWidgetId = appWidgetId,
+                tileId = tileId,
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             return actionStartActivity(intent)
         }
@@ -77,6 +91,7 @@ object WidgetDirectIntents {
             actionParametersOf(
                 WidgetActionKeys.FOLDER_ID to folderId,
                 WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+                WidgetActionKeys.TILE_ID to tileId,
             ),
         )
     }

@@ -3,8 +3,10 @@ package com.raindroid.app.widget
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
@@ -71,18 +73,32 @@ object WidgetBitmapMemory {
     }
 
     /**
-     * Creates a lightweight softened/tinted opaque backdrop bitmap (<= 160px, RGB_565) from album art.
+     * Creates a lightweight softened/tinted opaque backdrop bitmap (<= 192px, RGB_565) from album art.
      */
     fun renderSoftArtworkBackdrop(
         source: Bitmap?,
-        scrimArgb: Int = 0xAA0B1018.toInt(),
+        scrimArgb: Int = 0xFF0B1018.toInt(),
     ): Bitmap? {
         if (source == null || source.isRecycled) return null
         return runCatching {
             val tiny = source.scale(24, 24)
-            val soft = tiny.scale(144, 96)
+            val soft = tiny.scale(MAX_ALBUM_ART_PX, MAX_ALBUM_ART_PX)
             val canvas = Canvas(soft)
-            val scrimPaint = Paint().apply { color = scrimArgb }
+            val baseRgb = scrimArgb and 0x00FFFFFF
+            val gradient = LinearGradient(
+                0f,
+                0f,
+                0f,
+                soft.height.toFloat(),
+                intArrayOf(
+                    0x38000000 or baseRgb,
+                    0x88000000.toInt() or baseRgb,
+                    0xE0000000.toInt() or baseRgb,
+                ),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            val scrimPaint = Paint().apply { shader = gradient }
             canvas.drawRect(0f, 0f, soft.width.toFloat(), soft.height.toFloat(), scrimPaint)
             soft.copy(Bitmap.Config.RGB_565, false) ?: soft
         }.getOrNull()

@@ -48,12 +48,13 @@ fun MediaGlanceTile(
     artworkBitmap: Bitmap?,
     blurredBackdropBitmap: Bitmap?,
     appWidgetId: Int,
+    tileId: String = "",
     sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
     appContext: Context? = null,
     modifier: GlanceModifier = GlanceModifier,
 ) {
     val metrics = sizeClass.metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
-    val openMediaHubAction = WidgetDirectIntents.openMediaHub(appContext, appWidgetId)
+    val openMediaHubAction = WidgetDirectIntents.openMediaHub(appContext, appWidgetId, tileId)
     val playPauseAction = actionRunCallback<MediaTransportActionCallback>(
         actionParametersOf(WidgetActionKeys.MEDIA_COMMAND to MediaTransportCommand.PLAY_PAUSE.name),
     )
@@ -72,9 +73,19 @@ fun MediaGlanceTile(
         0f
     }
 
-    val titleSp = (14f * metrics.scaleFactor).coerceIn(12f, 16f) * appearance.textScale.multiplier
-    val artistSp = (11f * metrics.scaleFactor).coerceIn(10f, 12.5f) * appearance.textScale.multiplier
-    val btnInk = if (androidx.core.graphics.ColorUtils.calculateLuminance(appearance.accentArgb) > 0.45) {
+    val effectiveAppearance = if (hasBackdrop) {
+        appearance.copy(
+            backgroundArgb = ColorMath.withAlpha(appearance.backgroundArgb, 0.08f),
+            onSurfaceArgb = 0xFFF8FAFC.toInt(),
+            mutedTextArgb = 0xFFD1D5DB.toInt(),
+        )
+    } else {
+        appearance
+    }
+
+    val titleSp = (14f * metrics.scaleFactor).coerceIn(12f, 16f) * effectiveAppearance.textScale.multiplier
+    val artistSp = (11f * metrics.scaleFactor).coerceIn(10f, 12.5f) * effectiveAppearance.textScale.multiplier
+    val btnInk = if (androidx.core.graphics.ColorUtils.calculateLuminance(effectiveAppearance.accentArgb) > 0.45) {
         0xFF0F172A.toInt()
     } else {
         0xFFF8FAFC.toInt()
@@ -82,79 +93,204 @@ fun MediaGlanceTile(
 
     val contentBlock: @Composable (GlanceModifier) -> Unit = { containerMod ->
         RainGlanceTileContainer(
-            appearance = if (hasBackdrop) {
-                appearance.copy(backgroundArgb = ColorMath.withAlpha(appearance.backgroundArgb, 0.35f))
-            } else {
-                appearance
-            },
+            appearance = effectiveAppearance,
             defaultTitle = track.source.displayName,
             iconRes = RainDroidIcons.Play,
             modifier = containerMod,
         ) {
             when {
                 metrics.isSquareOrTall -> {
-                    val sqArtSize = if (metrics.innerHeightDp >= 130f) 56.dp else 48.dp
-                    Box(
+                    Row(
                         modifier = GlanceModifier
                             .fillMaxWidth()
                             .clickable(openMediaHubAction),
-                        contentAlignment = Alignment.CenterStart,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        MediaArtworkThumb(
-                            artworkBitmap = artworkBitmap,
-                            showIcons = appearance.showIcons,
-                            accentArgb = appearance.accentArgb,
-                            contentDescription = track.album.ifBlank { track.title },
-                            sizeDp = sqArtSize,
+                        if (!hasBackdrop) {
+                            MediaArtworkThumb(
+                                artworkBitmap = artworkBitmap,
+                                showIcons = effectiveAppearance.showIcons,
+                                accentArgb = effectiveAppearance.accentArgb,
+                                contentDescription = track.album.ifBlank { track.title },
+                                sizeDp = 52.dp,
+                            )
+                            Spacer(modifier = GlanceModifier.width(8.dp))
+                        }
+                        Text(
+                            text = sourcePillText,
+                            maxLines = 1,
+                            modifier = GlanceModifier
+                                .cornerRadius(9.dp)
+                                .background(Color(ColorMath.withAlpha(effectiveAppearance.accentArgb, 0.24f)))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                            style = TextStyle(
+                                color = effectiveAppearance.accentArgb.toGlanceColorProvider(),
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = effectiveAppearance.fontFamily.toGlanceFontFamily(),
+                            ),
                         )
                     }
                     Spacer(modifier = GlanceModifier.defaultWeight())
+                    Column(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .clickable(openMediaHubAction),
+                    ) {
+                        Text(
+                            text = track.title.ifBlank { "Ready to Play" },
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = effectiveAppearance.onSurfaceArgb.toGlanceColorProvider(),
+                                fontSize = (13.5f * effectiveAppearance.textScale.multiplier).sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = effectiveAppearance.fontFamily.toGlanceFontFamily(),
+                            ),
+                        )
+                        Text(
+                            text = track.artist.ifBlank { track.source.displayName },
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = effectiveAppearance.mutedTextArgb.toGlanceColorProvider(),
+                                fontSize = (11f * effectiveAppearance.textScale.multiplier).sp,
+                                fontFamily = effectiveAppearance.fontFamily.toGlanceFontFamily(),
+                            ),
+                        )
+                    }
+                    Spacer(modifier = GlanceModifier.height(6.dp))
                     Row(
                         modifier = GlanceModifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Column(
-                            modifier = GlanceModifier
-                                .defaultWeight()
-                                .clickable(openMediaHubAction),
-                        ) {
-                            Text(
-                                text = track.title.ifBlank { "Ready to Play" },
-                                maxLines = 1,
-                                style = TextStyle(
-                                    color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                                    fontSize = (13.5f * appearance.textScale.multiplier).sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                                ),
-                            )
-                            Text(
-                                text = track.artist.ifBlank { track.source.displayName },
-                                maxLines = 1,
-                                style = TextStyle(
-                                    color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                                    fontSize = (11f * appearance.textScale.multiplier).sp,
-                                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                                ),
-                            )
-                        }
-                        Spacer(modifier = GlanceModifier.width(8.dp))
+                        MediaTransportSkipButton(
+                            iconRes = RainDroidIcons.SkipPrev,
+                            contentDescription = "Previous",
+                            sizeDp = 32.dp,
+                            iconSizeDp = 16.dp,
+                            inkArgb = effectiveAppearance.onSurfaceArgb,
+                            onClick = prevAction,
+                        )
+                        Spacer(modifier = GlanceModifier.width(10.dp))
                         MediaPlayPauseButton(
                             isPlaying = track.isPlaying,
-                            accentArgb = appearance.accentArgb,
+                            accentArgb = effectiveAppearance.accentArgb,
                             btnInk = btnInk,
-                            sizeDp = 38.dp,
-                            iconSizeDp = 18.dp,
+                            sizeDp = 40.dp,
+                            iconSizeDp = 20.dp,
                             onClick = playPauseAction,
+                        )
+                        Spacer(modifier = GlanceModifier.width(10.dp))
+                        MediaTransportSkipButton(
+                            iconRes = RainDroidIcons.SkipNext,
+                            contentDescription = "Next",
+                            sizeDp = 32.dp,
+                            iconSizeDp = 16.dp,
+                            inkArgb = effectiveAppearance.onSurfaceArgb,
+                            onClick = nextAction,
                         )
                     }
                     Spacer(modifier = GlanceModifier.height(6.dp))
                     LinearProgressIndicator(
                         progress = progressFraction,
                         modifier = GlanceModifier.fillMaxWidth().height(3.dp),
-                        color = appearance.accentArgb.toGlanceColorProvider(),
-                        backgroundColor = ColorMath.withAlpha(appearance.onSurfaceArgb, 0.16f).toGlanceColorProvider(),
+                        color = effectiveAppearance.accentArgb.toGlanceColorProvider(),
+                        backgroundColor = ColorMath.withAlpha(effectiveAppearance.onSurfaceArgb, 0.18f).toGlanceColorProvider(),
                     )
+                }
+
+                metrics.isWideCard && metrics.isTallHeight -> {
+                    Row(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .clickable(openMediaHubAction),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MediaArtworkThumb(
+                            artworkBitmap = artworkBitmap,
+                            showIcons = effectiveAppearance.showIcons,
+                            accentArgb = effectiveAppearance.accentArgb,
+                            contentDescription = track.album.ifBlank { track.title },
+                            sizeDp = 68.dp,
+                        )
+                        Spacer(modifier = GlanceModifier.width(10.dp))
+                        Column(modifier = GlanceModifier.defaultWeight()) {
+                            Text(
+                                text = track.title.ifBlank { "Ready to Play" },
+                                maxLines = 1,
+                                style = TextStyle(
+                                    color = effectiveAppearance.onSurfaceArgb.toGlanceColorProvider(),
+                                    fontSize = titleSp.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = effectiveAppearance.fontFamily.toGlanceFontFamily(),
+                                ),
+                            )
+                            Text(
+                                text = track.artist.ifBlank { track.source.displayName },
+                                maxLines = 1,
+                                style = TextStyle(
+                                    color = effectiveAppearance.mutedTextArgb.toGlanceColorProvider(),
+                                    fontSize = artistSp.sp,
+                                    fontFamily = effectiveAppearance.fontFamily.toGlanceFontFamily(),
+                                ),
+                            )
+                            Spacer(modifier = GlanceModifier.height(4.dp))
+                            Text(
+                                text = sourcePillText,
+                                maxLines = 1,
+                                modifier = GlanceModifier
+                                    .cornerRadius(9.dp)
+                                    .background(Color(ColorMath.withAlpha(effectiveAppearance.accentArgb, 0.24f)))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                style = TextStyle(
+                                    color = effectiveAppearance.accentArgb.toGlanceColorProvider(),
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = effectiveAppearance.fontFamily.toGlanceFontFamily(),
+                                ),
+                            )
+                        }
+                    }
+                    Spacer(modifier = GlanceModifier.defaultWeight())
+                    LinearProgressIndicator(
+                        progress = progressFraction,
+                        modifier = GlanceModifier.fillMaxWidth().height(3.5.dp),
+                        color = effectiveAppearance.accentArgb.toGlanceColorProvider(),
+                        backgroundColor = ColorMath.withAlpha(effectiveAppearance.onSurfaceArgb, 0.18f).toGlanceColorProvider(),
+                    )
+                    Spacer(modifier = GlanceModifier.height(6.dp))
+                    Row(
+                        modifier = GlanceModifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        MediaTransportSkipButton(
+                            iconRes = RainDroidIcons.SkipPrev,
+                            contentDescription = "Previous",
+                            sizeDp = 36.dp,
+                            iconSizeDp = 18.dp,
+                            inkArgb = effectiveAppearance.onSurfaceArgb,
+                            onClick = prevAction,
+                        )
+                        Spacer(modifier = GlanceModifier.width(12.dp))
+                        MediaPlayPauseButton(
+                            isPlaying = track.isPlaying,
+                            accentArgb = effectiveAppearance.accentArgb,
+                            btnInk = btnInk,
+                            sizeDp = 44.dp,
+                            iconSizeDp = 22.dp,
+                            onClick = playPauseAction,
+                        )
+                        Spacer(modifier = GlanceModifier.width(12.dp))
+                        MediaTransportSkipButton(
+                            iconRes = RainDroidIcons.SkipNext,
+                            contentDescription = "Next",
+                            sizeDp = 36.dp,
+                            iconSizeDp = 18.dp,
+                            inkArgb = effectiveAppearance.onSurfaceArgb,
+                            onClick = nextAction,
+                        )
+                    }
                 }
 
                 metrics.isWideCard && !metrics.isUltraCompactHeight -> {
@@ -170,8 +306,8 @@ fun MediaGlanceTile(
                         ) {
                             MediaArtworkThumb(
                                 artworkBitmap = artworkBitmap,
-                                showIcons = appearance.showIcons,
-                                accentArgb = appearance.accentArgb,
+                                showIcons = effectiveAppearance.showIcons,
+                                accentArgb = effectiveAppearance.accentArgb,
                                 contentDescription = track.album.ifBlank { track.title },
                                 sizeDp = 48.dp,
                             )
@@ -181,90 +317,74 @@ fun MediaGlanceTile(
                                     text = track.title.ifBlank { "Ready to Play" },
                                     maxLines = 1,
                                     style = TextStyle(
-                                        color = appearance.onSurfaceArgb.toGlanceColorProvider(),
+                                        color = effectiveAppearance.onSurfaceArgb.toGlanceColorProvider(),
                                         fontSize = titleSp.sp,
                                         fontWeight = FontWeight.Bold,
-                                        fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                                        fontFamily = effectiveAppearance.fontFamily.toGlanceFontFamily(),
                                     ),
                                 )
                                 Text(
                                     text = track.artist.ifBlank { track.source.displayName },
                                     maxLines = 1,
                                     style = TextStyle(
-                                        color = appearance.mutedTextArgb.toGlanceColorProvider(),
+                                        color = effectiveAppearance.mutedTextArgb.toGlanceColorProvider(),
                                         fontSize = artistSp.sp,
-                                        fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                                        fontFamily = effectiveAppearance.fontFamily.toGlanceFontFamily(),
                                     ),
                                 )
                                 Spacer(modifier = GlanceModifier.height(3.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = sourcePillText,
-                                        maxLines = 1,
-                                        modifier = GlanceModifier
-                                            .cornerRadius(9.dp)
-                                            .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.24f)))
-                                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                                        style = TextStyle(
-                                            color = appearance.accentArgb.toGlanceColorProvider(),
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                                        ),
-                                    )
-                                }
-                                Spacer(modifier = GlanceModifier.height(4.dp))
-                                LinearProgressIndicator(
-                                    progress = progressFraction,
-                                    modifier = GlanceModifier.fillMaxWidth().height(3.dp),
-                                    color = appearance.accentArgb.toGlanceColorProvider(),
-                                    backgroundColor = ColorMath.withAlpha(appearance.onSurfaceArgb, 0.16f).toGlanceColorProvider(),
+                                Text(
+                                    text = sourcePillText,
+                                    maxLines = 1,
+                                    modifier = GlanceModifier
+                                        .cornerRadius(9.dp)
+                                        .background(Color(ColorMath.withAlpha(effectiveAppearance.accentArgb, 0.24f)))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    style = TextStyle(
+                                        color = effectiveAppearance.accentArgb.toGlanceColorProvider(),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = effectiveAppearance.fontFamily.toGlanceFontFamily(),
+                                    ),
                                 )
                             }
                         }
 
                         Spacer(modifier = GlanceModifier.width(8.dp))
-                        Box(
-                            modifier = GlanceModifier
-                                .size(32.dp)
-                                .cornerRadius(16.dp)
-                                .background(Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.10f)))
-                                .clickable(prevAction),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Image(
-                                provider = ImageProvider(RainDroidIcons.SkipPrev),
-                                contentDescription = "Previous",
-                                colorFilter = ColorFilter.tint(appearance.onSurfaceArgb.toGlanceColorProvider()),
-                                modifier = GlanceModifier.size(16.dp),
-                            )
-                        }
+                        MediaTransportSkipButton(
+                            iconRes = RainDroidIcons.SkipPrev,
+                            contentDescription = "Previous",
+                            sizeDp = 32.dp,
+                            iconSizeDp = 16.dp,
+                            inkArgb = effectiveAppearance.onSurfaceArgb,
+                            onClick = prevAction,
+                        )
                         Spacer(modifier = GlanceModifier.width(6.dp))
                         MediaPlayPauseButton(
                             isPlaying = track.isPlaying,
-                            accentArgb = appearance.accentArgb,
+                            accentArgb = effectiveAppearance.accentArgb,
                             btnInk = btnInk,
                             sizeDp = 40.dp,
                             iconSizeDp = 20.dp,
                             onClick = playPauseAction,
                         )
                         Spacer(modifier = GlanceModifier.width(6.dp))
-                        Box(
-                            modifier = GlanceModifier
-                                .size(32.dp)
-                                .cornerRadius(16.dp)
-                                .background(Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.10f)))
-                                .clickable(nextAction),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Image(
-                                provider = ImageProvider(RainDroidIcons.SkipNext),
-                                contentDescription = "Next",
-                                colorFilter = ColorFilter.tint(appearance.onSurfaceArgb.toGlanceColorProvider()),
-                                modifier = GlanceModifier.size(16.dp),
-                            )
-                        }
+                        MediaTransportSkipButton(
+                            iconRes = RainDroidIcons.SkipNext,
+                            contentDescription = "Next",
+                            sizeDp = 32.dp,
+                            iconSizeDp = 16.dp,
+                            inkArgb = effectiveAppearance.onSurfaceArgb,
+                            onClick = nextAction,
+                        )
                     }
+                    Spacer(modifier = GlanceModifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = progressFraction,
+                        modifier = GlanceModifier.fillMaxWidth().height(3.dp),
+                        color = effectiveAppearance.accentArgb.toGlanceColorProvider(),
+                        backgroundColor = ColorMath.withAlpha(effectiveAppearance.onSurfaceArgb, 0.18f).toGlanceColorProvider(),
+                    )
                 }
 
                 else -> {
@@ -280,34 +400,51 @@ fun MediaGlanceTile(
                         ) {
                             MediaArtworkThumb(
                                 artworkBitmap = artworkBitmap,
-                                showIcons = appearance.showIcons,
-                                accentArgb = appearance.accentArgb,
+                                showIcons = effectiveAppearance.showIcons,
+                                accentArgb = effectiveAppearance.accentArgb,
                                 contentDescription = track.album.ifBlank { track.title },
-                                sizeDp = 32.dp,
+                                sizeDp = 34.dp,
                             )
                             Spacer(modifier = GlanceModifier.width(8.dp))
-                            Text(
-                                text = track.title.ifBlank { "Ready to Play" },
-                                maxLines = 1,
-                                modifier = GlanceModifier.defaultWeight(),
-                                style = TextStyle(
-                                    color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                                    fontSize = (13f * appearance.textScale.multiplier).sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                                ),
-                            )
+                            Column(modifier = GlanceModifier.defaultWeight()) {
+                                Text(
+                                    text = track.title.ifBlank { "Ready to Play" },
+                                    maxLines = 1,
+                                    style = TextStyle(
+                                        color = effectiveAppearance.onSurfaceArgb.toGlanceColorProvider(),
+                                        fontSize = (13f * effectiveAppearance.textScale.multiplier).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = effectiveAppearance.fontFamily.toGlanceFontFamily(),
+                                    ),
+                                )
+                                Text(
+                                    text = track.artist.ifBlank { track.source.displayName },
+                                    maxLines = 1,
+                                    style = TextStyle(
+                                        color = effectiveAppearance.mutedTextArgb.toGlanceColorProvider(),
+                                        fontSize = (10.5f * effectiveAppearance.textScale.multiplier).sp,
+                                        fontFamily = effectiveAppearance.fontFamily.toGlanceFontFamily(),
+                                    ),
+                                )
+                            }
                         }
                         Spacer(modifier = GlanceModifier.width(8.dp))
                         MediaPlayPauseButton(
                             isPlaying = track.isPlaying,
-                            accentArgb = appearance.accentArgb,
+                            accentArgb = effectiveAppearance.accentArgb,
                             btnInk = btnInk,
-                            sizeDp = 32.dp,
+                            sizeDp = 34.dp,
                             iconSizeDp = 16.dp,
                             onClick = playPauseAction,
                         )
                     }
+                    Spacer(modifier = GlanceModifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = progressFraction,
+                        modifier = GlanceModifier.fillMaxWidth().height(2.5.dp),
+                        color = effectiveAppearance.accentArgb.toGlanceColorProvider(),
+                        backgroundColor = ColorMath.withAlpha(effectiveAppearance.onSurfaceArgb, 0.18f).toGlanceColorProvider(),
+                    )
                 }
             }
         }
@@ -361,6 +498,32 @@ private fun MediaArtworkThumb(
                 modifier = GlanceModifier.size((sizeDp.value * 0.45f).dp),
             )
         }
+    }
+}
+
+@Composable
+private fun MediaTransportSkipButton(
+    iconRes: Int,
+    contentDescription: String,
+    sizeDp: androidx.compose.ui.unit.Dp,
+    iconSizeDp: androidx.compose.ui.unit.Dp,
+    inkArgb: Int,
+    onClick: androidx.glance.action.Action,
+) {
+    Box(
+        modifier = GlanceModifier
+            .size(sizeDp)
+            .cornerRadius(sizeDp / 2)
+            .background(Color(ColorMath.withAlpha(inkArgb, 0.12f)))
+            .clickable(onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            provider = ImageProvider(iconRes),
+            contentDescription = contentDescription,
+            colorFilter = ColorFilter.tint(inkArgb.toGlanceColorProvider()),
+            modifier = GlanceModifier.size(iconSizeDp),
+        )
     }
 }
 

@@ -3,6 +3,7 @@ package com.raindroid.app.ui.popup
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -54,6 +55,7 @@ import com.raindroid.app.core.design.BuiltInSkinPacks
 import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.RainDroidTheme
+import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.core.design.SurfaceStyle
 import com.raindroid.app.core.design.ThemeTokens
 import com.raindroid.app.core.ui.RainCard
@@ -72,29 +74,39 @@ import java.util.Locale
  */
 class MediaHubPopupActivity : ComponentActivity() {
 
+    override fun finish() {
+        super.finish()
+        disableOsPopupTransition(isClose = true)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val appWidgetId = intent.getIntExtra(EXTRA_APP_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        disableOsPopupTransition()
+        val tileId = intent.getStringExtra(EXTRA_TILE_ID).orEmpty()
         val anchorX = intent.sourceBounds?.centerX()
         val anchorY = intent.sourceBounds?.centerY()
         val container = (application as RainDroidApplication).container
+        val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
 
         setContent {
-            var tokens by remember { mutableStateOf<ThemeTokens?>(null) }
-            LaunchedEffect(appWidgetId) {
-                tokens = if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    container.widgetConfigRepository.getExistingConfig(appWidgetId)?.themeTokens
-                } else {
-                    null
-                } ?: run {
-                    val prefs = container.preferencesRepository.snapshot()
-                    BuiltInSkinPacks.resolveTokens(prefs.themePresetId, isSystemDark = true, customTokens = prefs.customThemeTokens)
+            var resolvedTheme by remember(tileId, isSystemDark) {
+                mutableStateOf(resolvePopupCardTheme(container, tileId, isSystemDark))
+            }
+            LaunchedEffect(tileId, isSystemDark) {
+                if (container.widgetConfigRepository.getCachedDashboardConfig() == null) {
+                    container.widgetConfigRepository.getOrCreateDashboardConfig()
+                    resolvedTheme = resolvePopupCardTheme(container, tileId, isSystemDark)
                 }
             }
 
-            RainDroidTheme(tokens = tokens) {
+            val (tokens, cardAppearance) = resolvedTheme
+            val themedTokens = cardAppearance?.let { tokens.copy(fontFamily = it.fontFamily) } ?: tokens
+
+            RainDroidTheme(tokens = themedTokens) {
                 MediaHubPopupOverlay(
                     container = container,
+                    cardAppearance = cardAppearance,
                     anchorX = anchorX,
                     anchorY = anchorY,
                     onDismiss = { finish() },
@@ -105,10 +117,12 @@ class MediaHubPopupActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_APP_WIDGET_ID = "extra_app_widget_id"
+        private const val EXTRA_TILE_ID = "extra_tile_id"
 
-        fun createIntent(context: Context, appWidgetId: Int): Intent =
+        fun createIntent(context: Context, appWidgetId: Int, tileId: String = ""): Intent =
             Intent(context, MediaHubPopupActivity::class.java).apply {
                 putExtra(EXTRA_APP_WIDGET_ID, appWidgetId)
+                putExtra(EXTRA_TILE_ID, tileId)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
     }
@@ -118,6 +132,7 @@ class MediaHubPopupActivity : ComponentActivity() {
 @Composable
 private fun MediaHubPopupOverlay(
     container: AppContainer,
+    cardAppearance: ResolvedCardAppearance?,
     anchorX: Int?,
     anchorY: Int?,
     onDismiss: () -> Unit,
@@ -166,6 +181,7 @@ private fun MediaHubPopupOverlay(
         iconRes = RainDroidIcons.Play,
         anchorX = anchorX,
         anchorY = anchorY,
+        cardAppearance = cardAppearance,
         onDismiss = onDismiss,
     ) {
 

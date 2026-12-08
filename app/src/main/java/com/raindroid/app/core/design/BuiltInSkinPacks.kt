@@ -81,9 +81,11 @@ object BuiltInSkinPacks {
             cornerRadiusDp = 16,
             fontFamily = FontFamilyChoice.SANS,
             textScale = TextScaleChoice.LARGE,
-            letterSpacingSp = 0.6f,
+            letterSpacingSp = 0f,
             meterStyle = MeterStyle.CIRCULAR_GAUGE,
             isDark = true,
+            defaultCardSurfaceStyle = SurfaceStyle.FRAMELESS,
+            baseSkinPackId = "skin_obsidian_hud",
         ),
         defaultCardOverride = CardStyleOverride(
             surfaceStyle = SurfaceStyle.FRAMELESS,
@@ -177,8 +179,11 @@ object BuiltInSkinPacks {
             cornerRadiusDp = 22,
             fontFamily = FontFamilyChoice.SANS,
             textScale = TextScaleChoice.NORMAL,
+            letterSpacingSp = 0f,
             meterStyle = MeterStyle.CIRCULAR_GAUGE,
             isDark = true,
+            defaultCardSurfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            baseSkinPackId = "skin_frosted_glass",
         ),
         defaultCardOverride = CardStyleOverride(
             surfaceStyle = SurfaceStyle.FROSTED_GLASS,
@@ -201,10 +206,7 @@ object BuiltInSkinPacks {
                     row = 0,
                     colSpan = 4,
                     rowSpan = 1,
-                    styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
-                        showHeader = false,
-                    ),
+                    styleOverride = CardStyleOverride(surfaceStyle = SurfaceStyle.FROSTED_GLASS),
                 ),
                 GridTileSpec(
                     id = "fg_calendar",
@@ -213,10 +215,7 @@ object BuiltInSkinPacks {
                     row = 1,
                     colSpan = 2,
                     rowSpan = 2,
-                    styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
-                        showHeader = false,
-                    ),
+                    styleOverride = CardStyleOverride(surfaceStyle = SurfaceStyle.FROSTED_GLASS),
                 ),
                 GridTileSpec(
                     id = "fg_media",
@@ -225,10 +224,7 @@ object BuiltInSkinPacks {
                     row = 1,
                     colSpan = 2,
                     rowSpan = 2,
-                    styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
-                        showHeader = false,
-                    ),
+                    styleOverride = CardStyleOverride(surfaceStyle = SurfaceStyle.FROSTED_GLASS),
                     customConfigJson = TileConfigCodec.encodeMedia(
                         MediaTileConfig(showBlurredArtworkBackdrop = true),
                     ),
@@ -240,10 +236,7 @@ object BuiltInSkinPacks {
                     row = 3,
                     colSpan = 4,
                     rowSpan = 1,
-                    styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FROSTED_GLASS,
-                        showHeader = false,
-                    ),
+                    styleOverride = CardStyleOverride(surfaceStyle = SurfaceStyle.FROSTED_GLASS),
                     customConfigJson = TileConfigCodec.encodeCommandDock(
                         CommandDockTileConfig(showSearchPill = true),
                     ),
@@ -269,20 +262,22 @@ object BuiltInSkinPacks {
             onSurfaceHex = "#F8FAFC",
             mutedTextHex = "#CBD5E1",
             borderHex = "#475569",
-            borderWidthDp = 0.5f,
+            borderWidthDp = 0f,
             cornerRadiusDp = 12,
             fontFamily = FontFamilyChoice.SERIF,
             textScale = TextScaleChoice.LARGE,
-            letterSpacingSp = 1.6f,
+            letterSpacingSp = 0f,
             meterStyle = MeterStyle.TEXT_ONLY,
             isDark = true,
+            defaultCardSurfaceStyle = SurfaceStyle.FRAMELESS,
+            baseSkinPackId = "skin_editorial_minimal",
         ),
         defaultCardOverride = CardStyleOverride(
             surfaceStyle = SurfaceStyle.FRAMELESS,
             backgroundAlpha = 0.0f,
             borderWidthDp = 0f,
             fontFamily = FontFamilyChoice.SERIF,
-            letterSpacingSp = 1.4f,
+            letterSpacingSp = 0f,
             meterStyle = MeterStyle.TEXT_ONLY,
             showHeader = false,
             density = DensityChoice.COMFORTABLE,
@@ -299,12 +294,9 @@ object BuiltInSkinPacks {
                     colSpan = 4,
                     rowSpan = 1,
                     styleOverride = CardStyleOverride(
-                        surfaceStyle = SurfaceStyle.FRAMELESS,
                         fontFamily = FontFamilyChoice.SERIF,
                         textScale = TextScaleChoice.DISPLAY,
-                        letterSpacingSp = 2.0f,
                         horizontalAlignment = HorizontalAlignChoice.CENTER,
-                        showHeader = false,
                     ),
                 ),
                 GridTileSpec("ed_notes", WidgetModuleType.NOTES, 0, 1, 2, 2),
@@ -331,18 +323,20 @@ object BuiltInSkinPacks {
             onSurfaceHex = "#ECFDF5",
             mutedTextHex = "#6EE7B7",
             borderHex = "#10B981",
-            borderWidthDp = 1.25f,
+            borderWidthDp = 1f,
             cornerRadiusDp = 10,
             fontFamily = FontFamilyChoice.MONO,
             textScale = TextScaleChoice.NORMAL,
-            letterSpacingSp = 0.8f,
+            letterSpacingSp = 0f,
             meterStyle = MeterStyle.SEGMENTED_PILL,
             isDark = true,
+            defaultCardSurfaceStyle = SurfaceStyle.SOLID_CARD,
+            baseSkinPackId = "skin_cyber_telemetry",
         ),
         defaultCardOverride = CardStyleOverride(
             surfaceStyle = SurfaceStyle.SOLID_CARD,
             backgroundAlpha = 0.94f,
-            borderWidthDp = 1.25f,
+            borderWidthDp = 1f,
             cornerRadiusDp = 10,
             fontFamily = FontFamilyChoice.MONO,
             meterStyle = MeterStyle.SEGMENTED_PILL,
@@ -382,8 +376,11 @@ object BuiltInSkinPacks {
             cornerRadiusDp = 18,
             fontFamily = FontFamilyChoice.SANS,
             textScale = TextScaleChoice.NORMAL,
+            letterSpacingSp = 0f,
             meterStyle = MeterStyle.LINEAR_BAR,
             isDark = false,
+            defaultCardSurfaceStyle = SurfaceStyle.SOLID_CARD,
+            baseSkinPackId = "skin_studio_paper",
         ),
         defaultCardOverride = CardStyleOverride(
             surfaceStyle = SurfaceStyle.SOLID_CARD,
@@ -415,6 +412,12 @@ object BuiltInSkinPacks {
     )
 
     fun byId(id: String): SkinPack? = all.firstOrNull { it.id == id }
+
+    fun isModifiedFromDefault(tokens: ThemeTokens, containerStyle: SurfaceStyle): Boolean {
+        val base = byId(tokens.baseSkinPackId ?: return false) ?: return false
+        return tokens.clamped() != base.themeTokens.clamped() ||
+            containerStyle.normalizedForGlance() != base.containerSurfaceStyle.normalizedForGlance()
+    }
 
     fun resolveTokens(
         presetId: ThemePresetId,

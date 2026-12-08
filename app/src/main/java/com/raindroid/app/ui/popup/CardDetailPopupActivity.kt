@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.CalendarContract
@@ -63,6 +64,7 @@ import com.raindroid.app.RainDroidApplication
 import com.raindroid.app.core.design.BuiltInSkinPacks
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.RainDroidTheme
+import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.core.design.SurfaceStyle
 import com.raindroid.app.core.design.ThemeTokens
 import com.raindroid.app.core.ui.RainCard
@@ -220,8 +222,14 @@ object CardDetailPopupFormatter {
  */
 class CardDetailPopupActivity : ComponentActivity() {
 
+    override fun finish() {
+        super.finish()
+        disableOsPopupTransition(isClose = true)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        disableOsPopupTransition()
         val moduleName = intent.getStringExtra(EXTRA_MODULE_TYPE) ?: WidgetModuleType.CLOCK.name
         val moduleType = runCatching { WidgetModuleType.valueOf(moduleName) }
             .getOrDefault(WidgetModuleType.CLOCK)
@@ -230,33 +238,37 @@ class CardDetailPopupActivity : ComponentActivity() {
         val anchorX = intent.sourceBounds?.centerX()
         val anchorY = intent.sourceBounds?.centerY()
         val container = (application as RainDroidApplication).container
+        val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
 
         setContent {
-            var tokens by remember { mutableStateOf<ThemeTokens?>(null) }
-            var matchedTile by remember { mutableStateOf<GridTileSpec?>(null) }
+            var resolvedTheme by remember(tileId, isSystemDark) {
+                mutableStateOf(resolvePopupCardTheme(container, tileId, isSystemDark))
+            }
+            var matchedTile by remember(tileId) {
+                mutableStateOf(
+                    container.widgetConfigRepository.getCachedDashboardConfig()
+                        ?.canvasSpec?.tiles?.firstOrNull { it.id == tileId },
+                )
+            }
 
-            LaunchedEffect(appWidgetId, tileId) {
-                val cfg = if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    container.widgetConfigRepository.getExistingConfig(appWidgetId)
-                } else {
-                    null
-                }
-                matchedTile = cfg?.canvasSpec?.tiles?.firstOrNull { it.id == tileId }
-                tokens = cfg?.themeTokens ?: run {
-                    val prefs = container.preferencesRepository.snapshot()
-                    BuiltInSkinPacks.resolveTokens(
-                        presetId = prefs.themePresetId,
-                        isSystemDark = true,
-                        customTokens = prefs.customThemeTokens,
-                    )
+            LaunchedEffect(tileId, isSystemDark) {
+                if (container.widgetConfigRepository.getCachedDashboardConfig() == null) {
+                    val cfg = container.widgetConfigRepository.getOrCreateDashboardConfig()
+                    matchedTile = cfg.canvasSpec.tiles.firstOrNull { it.id == tileId }
+                    resolvedTheme = resolvePopupCardTheme(container, tileId, isSystemDark)
                 }
             }
 
-            RainDroidTheme(tokens = tokens) {
+            val (tokens, cardAppearance) = resolvedTheme
+            val themedTokens = cardAppearance?.let { tokens.copy(fontFamily = it.fontFamily) } ?: tokens
+
+            RainDroidTheme(tokens = themedTokens) {
                 CardDetailPopupOverlay(
                     moduleType = moduleType,
                     appWidgetId = appWidgetId,
                     matchedTile = matchedTile,
+                    cardAppearance = cardAppearance,
                     container = container,
                     anchorX = anchorX,
                     anchorY = anchorY,
@@ -290,6 +302,7 @@ private fun CardDetailPopupOverlay(
     moduleType: WidgetModuleType,
     appWidgetId: Int,
     matchedTile: GridTileSpec?,
+    cardAppearance: ResolvedCardAppearance?,
     container: AppContainer,
     anchorX: Int?,
     anchorY: Int?,
@@ -315,6 +328,7 @@ private fun CardDetailPopupOverlay(
         iconRes = headerIcon,
         anchorX = anchorX,
         anchorY = anchorY,
+        cardAppearance = cardAppearance,
         onDismiss = onDismiss,
     ) {
         when (moduleType) {

@@ -51,7 +51,7 @@ import com.raindroid.app.di.AppContainer
 import com.raindroid.app.ui.command.CommandPaletteActivity
 import com.raindroid.app.ui.settings.SettingsScreen
 import com.raindroid.app.ui.studio.FoldersVaultScreen
-import com.raindroid.app.ui.studio.WidgetsHubScreen
+import com.raindroid.app.ui.canvas.DashboardStudioScreen
 import kotlinx.coroutines.launch
 
 /**
@@ -260,7 +260,7 @@ private fun StudioDestinationContent(
     onOpenCommandPalette: () -> Unit,
 ) {
     when (navState.destination) {
-        StudioDestination.WIDGETS -> WidgetsHubScreen(
+        StudioDestination.WIDGETS -> DashboardStudioScreen(
             container = container,
             isWideScreen = isWide,
             onOpenCommandPalette = onOpenCommandPalette,

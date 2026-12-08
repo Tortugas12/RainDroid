@@ -36,6 +36,8 @@ fun CommandPillTile(
     appearance: ResolvedCardAppearance,
     dockConfig: CommandDockTileConfig = CommandDockTileConfig(),
     appIcons: Map<String, Bitmap> = emptyMap(),
+    appWidgetId: Int = 0,
+    tileId: String = "",
     sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
     appContext: Context? = null,
     modifier: GlanceModifier = GlanceModifier,
@@ -62,7 +64,7 @@ fun CommandPillTile(
                     modifier = GlanceModifier
                         .cornerRadius(16.dp)
                         .background(Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.10f)))
-                        .clickable(WidgetDirectIntents.openCommandPalette(appContext))
+                        .clickable(WidgetDirectIntents.openCommandPalette(appContext, appWidgetId, tileId))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

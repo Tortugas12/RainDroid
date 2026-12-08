@@ -16,7 +16,6 @@ import com.raindroid.app.data.db.StylePresetDao
 import com.raindroid.app.data.db.StylePresetEntity
 import com.raindroid.app.data.db.WidgetConfigDao
 import com.raindroid.app.data.db.WidgetConfigEntity
-import com.raindroid.app.ui.canvas.CanvasDraftCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
@@ -53,30 +52,6 @@ class PinningAndStackingTest {
                 repo.buildDefaultConfig(10, archetype).showSettingsGear,
             )
         }
-    }
-
-    @Test
-    fun canvasDraftCodecRoundTripsAndDetectsUnsavedChangesIgnoringTimestamp() {
-        val repo = WidgetConfigRepository(NoOpWidgetConfigDao, NoOpStylePresetDao, NoOpSavedDesignDao)
-        val initial = repo.instantiateFromTemplate(
-            appWidgetId = -1,
-            template = BuiltInWidgetTemplates.obsidianHud,
-            defaultFolderId = "fld_1",
-        )
-        val initialJson = CanvasDraftCodec.encode(initial)
-        val decoded = CanvasDraftCodec.decode(initialJson)
-        assertNotNull(decoded)
-        assertEquals(initial.displayName, decoded!!.displayName)
-        assertEquals(initial.canvasSpec, decoded.canvasSpec)
-        assertEquals(initial.themeTokens, decoded.themeTokens)
-
-        // Changing updatedAtEpochMs alone does NOT mark the draft dirty
-        val timestampOnly = initial.copy(updatedAtEpochMs = initial.updatedAtEpochMs + 99_999L)
-        assertFalse(CanvasDraftCodec.isDirty(initialJson, CanvasDraftCodec.encode(timestampOnly)))
-
-        // Changing displayName, tiles, or theme tokens DOES mark dirty
-        val renamed = initial.copy(displayName = "Edited HUD")
-        assertTrue(CanvasDraftCodec.isDirty(initialJson, CanvasDraftCodec.encode(renamed)))
     }
 
     @Test

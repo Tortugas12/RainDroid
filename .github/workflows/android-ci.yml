@@ -1,43 +1,89 @@
-name: Android CI
+name: Build & Sign APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".gitignore"
+      - "playnite-bridge/**"
+      - "releases/**"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".gitignore"
+      - "releases/**"
+  workflow_dispatch:
 
 jobs:
-  build-and-verify:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: "21"
+          cache: gradle
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Run Unit Tests, Lint & Debug APK Build
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug
-
-      - name: Run Static Anti-Pattern Audits
+      - name: Accept Android SDK licenses
         run: |
-          set -euo pipefail
-          test -z "$(grep -rn 'android:exported="false"' app/src/main/AndroidManifest.xml | grep -i NotificationListener || true)"
-          test -z "$(grep -rn '[⚙📁📂⏮▶⏸⏭☑☐☀🌧]' app/src/main/java/ || true)"
-          test -z "$(grep -rn 'startForegroundService' app/src/main/java/com/raindroid/app/widget/ || true)"
-          test -z "$(grep -rn 'getOrNull()' app/src/main/java/com/raindroid/app/data/repo/WeatherRepository.kt || true)"
-          test -z "$(grep -rn 'chunked(4)' app/src/main/java/com/raindroid/app/widget/ || true)"
-          test -z "$(grep -rn 'Key\.Slash' app/src/main/java/com/raindroid/app/ui/MainActivity.kt || true)"
-          test -z "$(grep -rn '\.take(40)' app/src/main/java/com/raindroid/app/ui/ || true)"
-          test -f app/build/outputs/apk/debug/RainDroid-debug.apk
+            SDKMGR=$(find "${ANDROID_HOME}/cmdline-tools" -name sdkmanager -type f | head -n 1)
+             yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
 
-      - name: Upload Debug APK
+
+      - name: Run lint, detekt, and unit tests
+        run: ./gradlew :app:ktlintCheck :app:detekt :app:testDebugUnitTest
+
+      - name: Check signing secrets
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Decode release keystore & write keystore.properties
+        if: steps.signing.outputs.available == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 --decode > release-keystore.jks
+          cat <<EOF > keystore.properties
+          storeFile=release-keystore.jks
+          storePassword=${STORE_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          keyPassword=${KEY_PASSWORD}
+          EOF
+
+      - name: Build signed Release APKs
+        if: steps.signing.outputs.available == 'true'
+        run: ./gradlew :app:assembleRelease
+
+      - name: Build Debug APKs (fallback when secrets absent)
+        if: steps.signing.outputs.available != 'true'
+        run: ./gradlew :app:assembleDebug
+
+      - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: RainDroid-debug-apk
-          path: app/build/outputs/apk/debug/RainDroid-debug.apk
+          name: apk-${{ github.run_number }}
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30

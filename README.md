@@ -1,36 +1,34 @@
-# RainDroid (`v2.5.0`)
+# RainDroid (`v2.6.0`)
 
-**A fast, responsive home-screen Dashboard widget for Android — one unified Live-Preview Studio, 1:1 Glance-accurate editable themes, fluid dynamic scaling across all 16 cards, a standout Floating Glass Launch Shelf Quick Dock, and instant card-matched 120fps popups.**
+**A fast, responsive home-screen Dashboard widget for Android — featuring One UI Glass hollow-stroke frosted cards, a 1:1 Live-Preview Studio, custom icons for web/deep-link shortcuts, an auto-sizing folder-only Quick Dock, and instant card-matched 120fps popups.**
 
 ---
 
 ## What's Inside
 
-- **One Canonical Dashboard Widget (`FullDeckReceiver`)**:
-  - One resizable **RainDroid Dashboard** widget in Android's picker backed by a single canonical config. Removing and re-adding the widget never loses your layout, and opening the app drops you straight into your **Live-Preview Dashboard Studio** with **250ms live auto-save** straight to your home screen.
-- **Truly Responsive Resizing & Live Updates (`RainDroidGlanceWidget`, `WidgetReceivers`, `WidgetSyncCoordinator`)**:
-  - Resizing the widget on your home screen (including Samsung One UI and Pixel Launcher) immediately recalculates live portrait/landscape bounds and scales every card's typography, icons, gauges, buttons, and list counts dynamically—zero frozen layouts or bottom dead space.
-  - Media playback controls (`Play/Pause`, `Previous`, `Next`) and external player track changes immediately sync to all placed home-screen widgets.
-- **Standout Quick Dock — Floating Glass Launch Shelf (`FolderGlanceTile`, `DeckPopupActivity`)**:
-  - Large adaptive app icons (`48–68dp` scaled to card size, crisp `96px` bitmaps) evenly span the full card width inside a raised inner glass tray with zero wasted trailing space, paired with a dedicated accent-tinted **Dock · +N** pill on the right.
-  - Opening the Quick Dock popup displays each pinned app's real launcher icon alongside your nested hidden widgets.
-- **Full-Bleed Search & Full-Card Tap Media (`CommandPillTile`, `MediaGlanceTile`)**:
-  - **Search:** Stretches edge-to-edge across its card with dynamic height/icon/font scaling and a subtle right-side `⌘` quick badge when wide (or direct dock apps when configured).
-  - **Media:** Artwork-forward 2×2 and wide layouts with scaled transport controls; tapping anywhere on the Media card outside the transport buttons opens **Media Hub** immediately.
-- **Unified Dynamic Scaling Across All 16 Cards (`TileSizeClass`, `widget/modules/`)**:
-  - Every built-in card—Clock, Analog Clock, Weather (3–5 day adaptive forecast), Calendar, Media, Bento Status Bar, Quick Dock, Search, Notes, Notifications, Focus Timer, Countdown, Telemetry, Battery Detail, Custom Banner, and Webhook—scales smoothly with its live card width and height and uses direct `PendingIntent` launches.
-- **Live-Preview Studio & Card-Matched Popups (`StudioWorkbench`, `RainPopupShell`)**:
-  - Pinned live dashboard preview with a 3-tab workbench (**Layout**, **Theme**, **Card**), 1:1 Glance-native styling (`Frameless`, `Frosted Glass`, `Solid Card`; `Sans`, `Mono`, `Serif`), editable pre-made themes with 1-tap **Reset to Default**, and zero-flash 120ms card-matched popups.
+- **One UI Glass & Crisp Hollow-Stroke Borders (`BuiltInSkinPacks`, `WidgetTileChrome`)**:
+  - New **One UI Glass** skin pack modeled on Samsung One UI Quick Settings—smoky dark-slate translucent glass, crisp white typography, 24dp pill corners, and a razor-sharp 1dp top-lit specular border with zero milky washout.
+  - True hollow-stroke borders work across every theme and toggle globally with the **Card Outlines (1dp Border)** switch in the **Theme** tab.
+- **Auto-Sizing Folder-Only Quick Dock (`FolderGlanceTile`, `DeckPopupActivity`)**:
+  - The Quick Dock card automatically arranges its `(cols × rows)` icon grid to fit whatever size you resize it to (2×2, 3×2, 3×3, 4×1, and more) in your exact folder order—no manual max-slot tweaking required.
+  - A clean right-side **Dock** button is always visible, and tapping anywhere on the card opens your Smart Folder popup where you launch apps, custom links, and hidden widgets.
+- **Custom Link Icons & Shortcut Editor (`FoldersVaultScreen`, `ShortcutIconStore`)**:
+  - Customize any web or deep-link shortcut in **Folders & Vault** (both when creating and editing) with **22 built-in vector icons**, a **custom gallery image**, or a **1-tap website favicon fetch**—cached locally for instant offline rendering on both the widget and the Dock popup.
+- **1:1 Live-Preview Studio & Theme-Safe Card Layout Controls (`InteractiveGridCanvas`, `StudioCardTab`, `StudioThemeTab`)**:
+  - Preview your translucent cards over a soft wallpaper-style gradient backdrop with 1:1 layouts for Telemetry, Notes, Notifications, Media, and Quick Dock.
+  - Adjust per-card **Text Size**, **Meter Style**, and **Text Alignment** without locking the card into a custom style—switching global themes updates colors, glass, and outlines while keeping your per-card layout choices intact.
+- **One Canonical Dashboard Widget & Unified Dynamic Scaling (`FullDeckReceiver`, `TileSizeClass`)**:
+  - Single resizable **RainDroid Dashboard** widget backed by one canonical config with 250ms live auto-save, live One UI resize reconciliation, direct `PendingIntent` taps, and zero-flash card-matched popups across all 16 cards.
 
 ---
 
 ## Handy Tips & Controls
 
-- **Resize Directly on Your Home Screen:** Drag the widget handles on your home screen at any time—every card automatically reflows and scales its fonts, icons, gauges, forecast days, and list rows to fit cleanly.
-- **Two Ways to Resize Cards in Studio:** Tap a card on the live preview to select it—then either tap a quick size preset / `− +` stepper in the **Card** tab, or drag any of its 4 edge handles or corner handle. Bumped neighbors shift cleanly downward.
-- **Tap Anywhere on Media for Full Controls:** Tap Prev, Play/Pause, or Next directly on the widget, or tap anywhere else on the Media card (artwork, title, background, or progress bar) to pop open the full **Media Hub**.
-- **Quick Dock Setup Without Leaving Studio:** Tap a Quick Dock card on the live preview, tap **+ New Folder** (or pick an existing folder), and add, remove, or reorder apps right in the **Card** tab.
-- **Editable Pre-Made Themes:** Pick a built-in theme in the **Theme** tab, tweak colors or opacity freely, and tap **Reset to Default** anytime to restore the original factory pack.
+- **Try One UI Glass:** Open the **Theme** tab, tap **One UI Glass**, and use **Card Outlines (1dp Border)** or the **Opacity** slider to dial in the exact translucency for your wallpaper.
+- **Customize Link Icons Anytime:** In **Folders & Vault → Shortcuts**, tap the edit icon on any custom link to pick a built-in vector icon, choose an image from your gallery, or tap **Fetch Site Icon** to grab a site's favicon automatically.
+- **Resize Your Quick Dock Freely:** Resize a Quick Dock card to 2×2, 3×2, or 4×1 in Studio or on your home screen—it automatically fills the grid with your folder's top items in order alongside the always-ready **Dock** button.
+- **Tweak Text Size or Meters Without Breaking Global Themes:** Select any card in the **Card** tab to adjust its **Text Size**, **Alignment**, or **Meter Style** directly—then switch global themes freely in the **Theme** tab without losing those settings.
+- **Tap Anywhere on Media for Full Controls:** Use Prev, Play/Pause, or Next right on the card, or tap anywhere else on the Media card to pop open the full **Media Hub**.
 
 ---
 

@@ -266,6 +266,7 @@ class AppLauncherRepository(
         uriOrIntent: String,
         iconName: String = "shortcut",
         tintHex: String = "#38BDF8",
+        customIconPath: String? = null,
     ): DeckFolderItemEntity {
         val existing = smartFolderDao.getItemsForFolder(folderId)
         val entity = DeckFolderItemEntity(
@@ -274,10 +275,45 @@ class AppLauncherRepository(
             itemType = DeckItemType.SHORTCUT.name,
             sortOrder = existing.size,
             label = label.trim().ifBlank { "Shortcut" },
-            payloadJson = json.encodeToString(ShortcutPayload(uriOrIntent.trim(), iconName, tintHex)),
+            payloadJson = json.encodeToString(
+                ShortcutPayload(
+                    uriOrIntent = uriOrIntent.trim(),
+                    iconName = iconName,
+                    tintHex = tintHex,
+                    customIconPath = customIconPath,
+                ),
+            ),
         )
         smartFolderDao.upsertItem(entity)
         return entity
+    }
+
+    suspend fun updateShortcutItem(
+        itemId: String,
+        label: String,
+        uriOrIntent: String,
+        iconName: String,
+        tintHex: String,
+        customIconPath: String?,
+    ): DeckFolderItemEntity? {
+        val existing = smartFolderDao.getAllItems().firstOrNull { it.itemId == itemId } ?: return null
+        val oldPayload = decodeShortcutPayload(existing.payloadJson)
+        if (oldPayload?.customIconPath != customIconPath) {
+            ShortcutIconStore.deleteIcon(oldPayload?.customIconPath)
+        }
+        val updated = existing.copy(
+            label = label.trim().ifBlank { "Shortcut" },
+            payloadJson = json.encodeToString(
+                ShortcutPayload(
+                    uriOrIntent = uriOrIntent.trim(),
+                    iconName = iconName,
+                    tintHex = tintHex,
+                    customIconPath = customIconPath,
+                ),
+            ),
+        )
+        smartFolderDao.upsertItem(updated)
+        return updated
     }
 
     suspend fun addInternalWidgetToFolder(
@@ -356,6 +392,12 @@ class AppLauncherRepository(
     }
 
     suspend fun deleteItem(itemId: String) {
+        val existing = smartFolderDao.getAllItems().firstOrNull { it.itemId == itemId }
+        if (existing?.itemType == DeckItemType.SHORTCUT.name) {
+            decodeShortcutPayload(existing.payloadJson)?.customIconPath?.let { path ->
+                ShortcutIconStore.deleteIcon(path)
+            }
+        }
         smartFolderDao.deleteItem(itemId)
     }
 

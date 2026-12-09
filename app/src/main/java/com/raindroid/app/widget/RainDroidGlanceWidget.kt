@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -31,6 +32,7 @@ import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
@@ -76,6 +78,7 @@ import com.raindroid.app.widget.modules.FolderGlanceTile
 import com.raindroid.app.widget.modules.GlanceFolderDisplay
 import com.raindroid.app.widget.modules.GlanceFolderItemDisplay
 import com.raindroid.app.widget.modules.GlanceNoteDisplay
+import com.raindroid.app.widget.modules.LocalTileSlotDp
 import com.raindroid.app.widget.modules.MediaGlanceTile
 import com.raindroid.app.widget.modules.NotesGlanceTile
 import com.raindroid.app.widget.modules.NotificationsGlanceTile
@@ -186,6 +189,7 @@ open class RainDroidGlanceWidget(
         val itemsByFolder = allItems.groupBy { it.folderId }
         val folderDisplays = LinkedHashMap<String, GlanceFolderDisplay>()
         val packagesToLoadIcons = LinkedHashSet<String>()
+        val shortcutIconPaths = LinkedHashMap<String, String>()
         val hasQuickDock = config.canvasSpec.tiles.any { tile ->
             tile.moduleType == WidgetModuleType.SMART_FOLDER
         }
@@ -207,6 +211,9 @@ open class RainDroidGlanceWidget(
                 if (appPayload != null && (mode == FolderPresentationMode.INLINE_EXPANSION || hasQuickDock)) {
                     packagesToLoadIcons += appPayload.packageName
                 }
+                if (shortcutPayload?.customIconPath != null && (mode == FolderPresentationMode.INLINE_EXPANSION || hasQuickDock)) {
+                    shortcutIconPaths[entity.itemId] = shortcutPayload.customIconPath
+                }
                 GlanceFolderItemDisplay(
                     itemId = entity.itemId,
                     itemType = type,
@@ -219,6 +226,8 @@ open class RainDroidGlanceWidget(
                         DeckItemType.EXTERNAL_APPWIDGET_HOOK -> "widgets"
                         else -> "shortcut"
                     },
+                    customIconPath = shortcutPayload?.customIconPath,
+                    tintHex = shortcutPayload?.tintHex ?: folder.tintHex,
                 )
             }
             folderDisplays[folder.folderId] = GlanceFolderDisplay(
@@ -293,6 +302,13 @@ open class RainDroidGlanceWidget(
             }
         }
 
+        val shortcutIcons = LinkedHashMap<String, Bitmap>()
+        shortcutIconPaths.entries.take(16).forEach { (itemId, path) ->
+            WidgetBitmapMemory.loadShortcutIconBitmap(path, sizePx = 96)?.let { bmp ->
+                shortcutIcons[itemId] = bmp
+            }
+        }
+
         val baseHoisted = WidgetHoistedBitmaps(
             albumArt = initialArt,
             blurredAlbumBackdrop = initialBlurred,
@@ -302,6 +318,7 @@ open class RainDroidGlanceWidget(
             batteryDetailRing = batteryDetailRing,
             analogClockDial = analogDial,
             appIcons = appIcons,
+            shortcutIcons = shortcutIcons,
         )
 
         val baseSnapshot = WidgetRenderSnapshot(
@@ -398,6 +415,8 @@ open class RainDroidGlanceWidget(
                                 DeckItemType.EXTERNAL_APPWIDGET_HOOK -> "widgets"
                                 else -> "shortcut"
                             },
+                            customIconPath = shortcutPayload?.customIconPath,
+                            tintHex = shortcutPayload?.tintHex ?: folder.tintHex,
                         )
                     }
                     map[folder.folderId] = GlanceFolderDisplay(
@@ -508,6 +527,26 @@ open class RainDroidGlanceWidget(
                 }
                 extra
             }
+            val liveShortcutIcons = remember(liveConfig, liveFolders, syncRev) {
+                val extra = LinkedHashMap(shortcutIcons)
+                val neededShortcuts = LinkedHashMap<String, String>()
+                liveConfig.canvasSpec.tiles
+                    .filter { it.moduleType == WidgetModuleType.SMART_FOLDER }
+                    .forEach { tile ->
+                        val folder = tile.folderId?.let { liveFolders[it] } ?: liveFolders.values.firstOrNull()
+                        folder?.items.orEmpty().forEach { item ->
+                            if (item.itemType == DeckItemType.SHORTCUT && !item.customIconPath.isNullOrBlank()) {
+                                neededShortcuts[item.itemId] = item.customIconPath
+                            }
+                        }
+                    }
+                neededShortcuts.entries.take(16).forEach { (itemId, path) ->
+                    WidgetBitmapMemory.loadShortcutIconBitmap(path, sizePx = 96)?.let { bmp ->
+                        extra[itemId] = bmp
+                    }
+                }
+                extra
+            }
 
             val liveAccentArgb = remember(liveConfig.themeTokens.accentHex) {
                 ColorMath.parseHex(liveConfig.themeTokens.accentHex, 0xFF38BDF8.toInt())
@@ -609,6 +648,7 @@ open class RainDroidGlanceWidget(
                     batteryDetailRing = liveBatteryDetailRing,
                     analogClockDial = liveAnalogDial,
                     appIcons = liveAppIcons,
+                    shortcutIcons = liveShortcutIcons,
                 ),
                 syncRevision = syncRev,
             )
@@ -687,15 +727,31 @@ fun RainDroidWidgetBody(
     val innerWidthDp = (resolvedWidthDp - padDp * 2f).coerceAtLeast(80f)
     val innerHeightDp = (resolvedHeightDp - padDp * 2f).coerceAtLeast(60f)
 
-    val containerBgColor = when (config.containerSurfaceStyle) {
-        SurfaceStyle.FRAMELESS -> Color.Transparent
-        SurfaceStyle.FROSTED_GLASS -> Color(
-            ColorMath.withAlpha(ColorMath.parseHex(tokens.backgroundHex), tokens.surfaceAlpha.coerceIn(0.35f, 0.85f)),
+    val containerBgArgb = when (config.containerSurfaceStyle) {
+        SurfaceStyle.FRAMELESS -> 0
+        SurfaceStyle.FROSTED_GLASS -> ColorMath.withAlpha(
+            ColorMath.parseHex(tokens.backgroundHex),
+            tokens.surfaceAlpha.coerceIn(0.35f, 0.85f),
         )
-        SurfaceStyle.SOLID_CARD, SurfaceStyle.GRADIENT, SurfaceStyle.IMAGE_BACKDROP -> Color(
-            ColorMath.withAlpha(ColorMath.parseHex(tokens.backgroundHex), tokens.surfaceAlpha.coerceIn(0.85f, 1f)),
+        SurfaceStyle.SOLID_CARD, SurfaceStyle.GRADIENT, SurfaceStyle.IMAGE_BACKDROP -> ColorMath.withAlpha(
+            ColorMath.parseHex(tokens.backgroundHex),
+            tokens.surfaceAlpha.coerceIn(0.85f, 1f),
         )
     }
+    val containerBgColor = if (isFramelessContainer) Color.Transparent else Color(containerBgArgb)
+    val containerGlassBmp = if (!isFramelessContainer && tokens.borderWidthDp > 0f) {
+        WidgetBitmapMemory.renderGlassCardBitmap(
+            widthDp = resolvedWidthDp,
+            heightDp = resolvedHeightDp,
+            cornerRadiusDp = tokens.cornerRadiusDp,
+            backgroundArgb = containerBgArgb,
+            borderArgb = ColorMath.parseHex(tokens.borderHex, 0xFF303B4E.toInt()),
+            isFrostedGlass = config.containerSurfaceStyle == SurfaceStyle.FROSTED_GLASS,
+        )
+    } else {
+        null
+    }
+    val useContainerGlassBmp = containerGlassBmp != null && !containerGlassBmp.isRecycled
 
     val proportionalGrid = GridGeometryCalculator.computeGlanceGrid(
         spec = config.canvasSpec,
@@ -705,12 +761,14 @@ fun RainDroidWidgetBody(
         gapDp = 6f,
     )
 
-    val rootMod = if (isFramelessContainer) {
-        GlanceModifier
+    val rootMod = when {
+        isFramelessContainer -> GlanceModifier
             .fillMaxSize()
             .padding(padDp.dp)
-    } else {
-        GlanceModifier
+        useContainerGlassBmp -> GlanceModifier
+            .fillMaxSize()
+            .cornerRadius(tokens.cornerRadiusDp.dp)
+        else -> GlanceModifier
             .fillMaxSize()
             .cornerRadius(tokens.cornerRadiusDp.dp)
             .background(containerBgColor)
@@ -718,7 +776,21 @@ fun RainDroidWidgetBody(
     }
 
     Box(modifier = rootMod) {
-        Column(modifier = GlanceModifier.fillMaxSize()) {
+        if (useContainerGlassBmp) {
+            Image(
+                provider = ImageProvider(containerGlassBmp),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = GlanceModifier.fillMaxSize(),
+            )
+        }
+        Column(
+            modifier = if (useContainerGlassBmp) {
+                GlanceModifier.fillMaxSize().padding(padDp.dp)
+            } else {
+                GlanceModifier.fillMaxSize()
+            },
+        ) {
             if (proportionalGrid.bands.isEmpty()) {
                 Box(
                     modifier = GlanceModifier
@@ -834,15 +906,17 @@ private fun RenderGlanceTile(
     modifier: GlanceModifier = GlanceModifier,
 ) {
     val sizeClass = TileSizeClass.fromDimensions(slotWidthDp, slotHeightDp)
-    RenderSingleModule(
-        moduleType = tile.moduleType,
-        tile = tile,
-        appearance = appearance,
-        snapshot = snapshot,
-        expandedFolderId = expandedFolderId,
-        sizeClass = sizeClass,
-        modifier = modifier,
-    )
+    CompositionLocalProvider(LocalTileSlotDp provides (slotWidthDp to slotHeightDp)) {
+        RenderSingleModule(
+            moduleType = tile.moduleType,
+            tile = tile,
+            appearance = appearance,
+            snapshot = snapshot,
+            expandedFolderId = expandedFolderId,
+            sizeClass = sizeClass,
+            modifier = modifier,
+        )
+    }
 }
 
 @Composable
@@ -987,6 +1061,7 @@ private fun RenderSingleModule(
                 appWidgetId = snapshot.config.appWidgetId,
                 expandedFolderId = expandedFolderId,
                 appIcons = snapshot.bitmaps.appIcons,
+                shortcutIcons = snapshot.bitmaps.shortcutIcons,
                 tileId = tile.id,
                 sizeClass = sizeClass,
                 appContext = snapshot.appContext,

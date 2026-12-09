@@ -180,4 +180,31 @@ class ThemeModelsTest {
         assertEquals(24, applied.tiles[1].styleOverride?.cornerRadiusDp)
         assertNull(applied.tiles[1].styleOverride?.customTitle)
     }
+
+    @Test
+    fun clearedVisualOverridesPreservesLayoutPreferences() {
+        val layoutOnly = CardStyleOverride(
+            textScale = TextScaleChoice.LARGE,
+            meterStyle = MeterStyle.CIRCULAR_GAUGE,
+            horizontalAlignment = HorizontalAlignChoice.CENTER,
+        )
+        assertFalse(layoutOnly.hasVisualOverrides())
+
+        val mixed = layoutOnly.copy(
+            surfaceStyle = SurfaceStyle.SOLID_CARD,
+            borderWidthDp = 1f,
+            backgroundAlpha = 0.85f,
+            customTitle = "System",
+        )
+        assertTrue(mixed.hasVisualOverrides())
+
+        val cleared = mixed.clearedVisualOverrides()
+        assertEquals(TextScaleChoice.LARGE, cleared?.textScale)
+        assertEquals(MeterStyle.CIRCULAR_GAUGE, cleared?.meterStyle)
+        assertEquals(HorizontalAlignChoice.CENTER, cleared?.horizontalAlignment)
+        assertEquals("System", cleared?.customTitle)
+        assertNull(cleared?.surfaceStyle)
+        assertNull(cleared?.borderWidthDp)
+        assertNull(cleared?.backgroundAlpha)
+    }
 }

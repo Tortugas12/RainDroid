@@ -247,6 +247,45 @@ object BuiltInSkinPacks {
         ),
     )
 
+    val oneUiGlass = SkinPack(
+        id = "skin_one_ui_glass",
+        name = "One UI Glass",
+        tagline = "Smoky translucent Quick Settings pills with hairline specular glass rim and crisp white type",
+        themePresetId = ThemePresetId.ONE_UI_GLASS,
+        containerSurfaceStyle = SurfaceStyle.FRAMELESS,
+        themeTokens = ThemeTokens(
+            presetId = ThemePresetId.ONE_UI_GLASS,
+            backgroundHex = "#171E2E",
+            gradientEndHex = "#24304B",
+            surfaceHex = "#1E2638",
+            surfaceAlpha = 0.50f,
+            accentHex = "#60A5FA",
+            secondaryAccentHex = "#A78BFA",
+            onSurfaceHex = "#FFFFFF",
+            mutedTextHex = "#CBD5E1",
+            borderHex = "#E2E8F0",
+            borderWidthDp = 1f,
+            cornerRadiusDp = 24,
+            fontFamily = FontFamilyChoice.SANS,
+            textScale = TextScaleChoice.NORMAL,
+            letterSpacingSp = 0f,
+            meterStyle = MeterStyle.SEGMENTED_PILL,
+            isDark = true,
+            defaultCardSurfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            baseSkinPackId = "skin_one_ui_glass",
+        ),
+        defaultCardOverride = CardStyleOverride(
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            backgroundAlpha = 0.50f,
+            borderWidthDp = 1f,
+            cornerRadiusDp = 24,
+            showHeader = false,
+            meterStyle = MeterStyle.SEGMENTED_PILL,
+            density = DensityChoice.STANDARD,
+        ),
+        sampleCanvasSpec = frostedGlassDeck.sampleCanvasSpec,
+    )
+
     val editorialMinimal = SkinPack(
         id = "skin_editorial_minimal",
         name = "Editorial Minimal",
@@ -408,6 +447,7 @@ object BuiltInSkinPacks {
     val all: List<SkinPack> = listOf(
         obsidianHud,
         frostedGlassDeck,
+        oneUiGlass,
         editorialMinimal,
         cyberTelemetry,
         studioPaper,
@@ -432,6 +472,7 @@ object BuiltInSkinPacks {
         ThemePresetId.FOLLOW_SYSTEM -> if (isSystemDark) systemDarkTokens else systemLightTokens
         ThemePresetId.OBSIDIAN_HUD -> obsidianHud.themeTokens
         ThemePresetId.FROSTED_GLASS -> frostedGlassDeck.themeTokens
+        ThemePresetId.ONE_UI_GLASS -> oneUiGlass.themeTokens
         ThemePresetId.EDITORIAL_MINIMAL -> editorialMinimal.themeTokens
         ThemePresetId.CYBER_TELEMETRY -> cyberTelemetry.themeTokens
         ThemePresetId.STUDIO_PAPER -> studioPaper.themeTokens

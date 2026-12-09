@@ -82,6 +82,7 @@ import com.raindroid.app.widget.GridRectDp
 import com.raindroid.app.widget.GridTileSpec
 import com.raindroid.app.widget.QuickDockCardStyle
 import com.raindroid.app.widget.TileConfigCodec
+import com.raindroid.app.widget.TileSizeClass
 import com.raindroid.app.widget.WidgetModuleType
 import kotlinx.serialization.json.Json
 import java.time.Instant
@@ -103,7 +104,7 @@ enum class SimulatedWallpaper(
     val midColor: Color,
     val bottomColor: Color,
 ) {
-    MIDNIGHT_AURORA("Midnight Aurora", Color(0xFF071326), Color(0xFF0F2942), Color(0xFF1A1B3A)),
+    MIDNIGHT_AURORA("Midnight Aurora", Color(0xFF0B1226), Color(0xFF1B2B65), Color(0xFF2D1F5E)),
     ALPINE_SLATE("Alpine Slate", Color(0xFF1E293B), Color(0xFF334155), Color(0xFF0F172A)),
     WARM_TERRACOTTA("Warm Terracotta", Color(0xFF3B1D14), Color(0xFF7C3A22), Color(0xFF1F1715)),
     AMOLED_VOID("AMOLED Void", Color(0xFF000000), Color(0xFF05070B), Color(0xFF000000)),
@@ -170,15 +171,25 @@ fun InteractiveGridCanvas(
         )
     }
 
+    val backdropBrush = remember(wallpaper, tokens.accentHex, tokens.secondaryAccentHex) {
+        if (wallpaper == SimulatedWallpaper.MIDNIGHT_AURORA) {
+            val accentTint = ColorMath.blendArgb(0xFF1B2B65.toInt(), ColorMath.parseHex(tokens.accentHex, 0xFF60A5FA.toInt()), 0.14f)
+            val secondaryTint = ColorMath.blendArgb(0xFF2D1F5E.toInt(), ColorMath.parseHex(tokens.secondaryAccentHex, 0xFFA78BFA.toInt()), 0.16f)
+            Brush.linearGradient(
+                colors = listOf(Color(0xFF0B1226), Color(accentTint), Color(secondaryTint)),
+            )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(wallpaper.topColor, wallpaper.midColor, wallpaper.bottomColor),
+            )
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(wallpaper.topColor, wallpaper.midColor, wallpaper.bottomColor),
-                ),
-            )
+            .background(backdropBrush)
             .clickable(onClick = { onSelectTile(null) })
             .padding(14.dp),
     ) {
@@ -188,10 +199,24 @@ fun InteractiveGridCanvas(
             .clip(containerShape)
             .background(containerBg)
             .let { m ->
-                if (config.containerSurfaceStyle.normalizedForGlance() != SurfaceStyle.FRAMELESS && tokens.borderWidthDp > 0f) {
-                    val rimArgb = ColorMath.blendArgb(ColorMath.parseHex(tokens.borderHex), 0xFFFFFFFF.toInt(), 0.24f)
+                val containerStyle = config.containerSurfaceStyle.normalizedForGlance()
+                if (containerStyle != SurfaceStyle.FRAMELESS && tokens.borderWidthDp > 0f) {
+                    val isFrosted = containerStyle == SurfaceStyle.FROSTED_GLASS
+                    val borderArgb = ColorMath.parseHex(tokens.borderHex, 0xFF303B4E.toInt())
+                    val topRim = Color(
+                        ColorMath.withAlpha(
+                            ColorMath.blendArgb(borderArgb, 0xFFFFFFFF.toInt(), if (isFrosted) 0.45f else 0.18f),
+                            if (isFrosted) 0.42f else 0.55f,
+                        ),
+                    )
+                    val bottomRim = Color(
+                        ColorMath.withAlpha(
+                            ColorMath.blendArgb(borderArgb, 0xFFFFFFFF.toInt(), if (isFrosted) 0.18f else 0.08f),
+                            if (isFrosted) 0.18f else 0.32f,
+                        ),
+                    )
                     m.border(
-                        BorderStroke(1.dp, Color(ColorMath.withAlpha(rimArgb, 0.48f))),
+                        BorderStroke(1.dp, Brush.linearGradient(listOf(topRim, bottomRim))),
                         containerShape,
                     )
                 } else {
@@ -465,8 +490,20 @@ private fun DirectManipulationTileBox(
                 when {
                     isSelected -> m.border(BorderStroke(2.dp, accent), shape)
                     !isFrameless && appearance.borderWidthDp > 0f && appearance.borderArgb != 0 -> {
-                        val rimArgb = ColorMath.blendArgb(appearance.borderArgb, 0xFFFFFFFF.toInt(), 0.24f)
-                        m.border(BorderStroke(1.dp, Color(ColorMath.withAlpha(rimArgb, 0.48f))), shape)
+                        val isFrosted = appearance.surfaceStyle == SurfaceStyle.FROSTED_GLASS
+                        val topRim = Color(
+                            ColorMath.withAlpha(
+                                ColorMath.blendArgb(appearance.borderArgb, 0xFFFFFFFF.toInt(), if (isFrosted) 0.45f else 0.18f),
+                                if (isFrosted) 0.42f else 0.55f,
+                            ),
+                        )
+                        val bottomRim = Color(
+                            ColorMath.withAlpha(
+                                ColorMath.blendArgb(appearance.borderArgb, 0xFFFFFFFF.toInt(), if (isFrosted) 0.18f else 0.08f),
+                                if (isFrosted) 0.18f else 0.32f,
+                            ),
+                        )
+                        m.border(BorderStroke(1.dp, Brush.linearGradient(listOf(topRim, bottomRim))), shape)
                     }
                     else -> m
                 }
@@ -478,6 +515,7 @@ private fun DirectManipulationTileBox(
         LiveTilePreviewContent(
             tile = tile,
             activeModule = tile.moduleType,
+            slotWidthDp = rect.widthDp,
             slotHeightDp = rect.heightDp,
             appearance = appearance,
             liveData = liveData,
@@ -490,6 +528,7 @@ private fun DirectManipulationTileBox(
 private fun LiveTilePreviewContent(
     tile: GridTileSpec,
     activeModule: WidgetModuleType,
+    slotWidthDp: Float,
     slotHeightDp: Float,
     appearance: ResolvedCardAppearance,
     liveData: CanvasLivePreviewData,
@@ -770,7 +809,60 @@ private fun LiveTilePreviewContent(
                             maxLines = 1,
                         )
                     }
-                    MeterStyle.LINEAR_BAR, MeterStyle.SEGMENTED_PILL -> {
+                    MeterStyle.SEGMENTED_PILL -> {
+                        val rows = listOf(
+                            Triple(if (t.isCharging) "CHG" else "BAT", t.batteryPercent, accent),
+                            Triple("RAM", t.ramUsedPercent, accent.copy(alpha = 0.85f)),
+                            Triple("DSK", t.storageUsedPercent, accent.copy(alpha = 0.72f)),
+                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            rows.forEach { (lbl, pct, barColor) ->
+                                val filled = ((pct.coerceIn(0, 100) / 100f) * 8f).roundToInt().coerceIn(0, 8)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = lbl,
+                                        color = muted,
+                                        fontFamily = family,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = (8.5f * scale).sp,
+                                        maxLines = 1,
+                                        modifier = Modifier.width(26.dp),
+                                    )
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        repeat(8) { idx ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(5.dp)
+                                                    .clip(RoundedCornerShape(3.dp))
+                                                    .background(
+                                                        if (idx < filled) barColor else onSurface.copy(alpha = 0.16f),
+                                                    ),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "$pct%",
+                                        color = onSurface,
+                                        fontFamily = family,
+                                        fontSize = (8.5f * scale).sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    MeterStyle.LINEAR_BAR -> {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = "BAT ${t.batteryPercent}% · RAM ${t.ramUsedPercent}% · ${t.networkLabel}",
@@ -1000,63 +1092,78 @@ private fun LiveTilePreviewContent(
             }
             WidgetModuleType.NOTIFICATIONS -> {
                 val n = liveData.notifications.firstOrNull()
-                Text(
-                    text = n?.title ?: "All caught up",
-                    color = onSurface,
-                    fontFamily = family,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = (11f * scale).sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (n != null && n.preview.isNotBlank()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
-                        text = n.preview,
-                        color = muted,
+                        text = n?.title ?: "All caught up",
+                        color = onSurface,
                         fontFamily = family,
-                        fontSize = (10f * scale).sp,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = (11f * scale).sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-            }
-            WidgetModuleType.NOTES -> {
-                val note = liveData.notes.firstOrNull { it.isPinned } ?: liveData.notes.firstOrNull()
-                Text(
-                    text = note?.title ?: "Pinned Notes",
-                    color = onSurface,
-                    fontFamily = family,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = (11f * scale).sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val checklist = remember(note?.checklistJson) {
-                    note?.checklistJson?.let { raw ->
-                        runCatching { previewJson.decodeFromString<List<ChecklistItem>>(raw) }.getOrNull()
-                    }.orEmpty()
-                }
-                checklist.take(2).forEach { chk ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(
-                                if (chk.checked) RainDroidIcons.CheckboxOn else RainDroidIcons.CheckboxOff,
-                            ),
-                            contentDescription = null,
-                            tint = if (chk.checked) accent else muted,
-                            modifier = Modifier.size(11.dp),
-                        )
+                    if (n != null && n.preview.isNotBlank()) {
                         Text(
-                            text = chk.text,
-                            color = if (chk.checked) muted else onSurface,
+                            text = n.preview,
+                            color = muted,
                             fontFamily = family,
                             fontSize = (10f * scale).sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                }
+            }
+            WidgetModuleType.NOTES -> {
+                val note = liveData.notes.firstOrNull { it.isPinned } ?: liveData.notes.firstOrNull()
+                val checklist = remember(note?.checklistJson) {
+                    note?.checklistJson?.let { raw ->
+                        runCatching { previewJson.decodeFromString<List<ChecklistItem>>(raw) }.getOrNull()
+                    }.orEmpty()
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    if (appearance.showHeader || checklist.isEmpty()) {
+                        Text(
+                            text = note?.title ?: "Pinned Notes",
+                            color = onSurface,
+                            fontFamily = family,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = (11f * scale).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    checklist.take(3).forEach { chk ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    if (chk.checked) RainDroidIcons.CheckboxOn else RainDroidIcons.CheckboxOff,
+                                ),
+                                contentDescription = null,
+                                tint = if (chk.checked) accent else muted,
+                                modifier = Modifier.size(11.dp),
+                            )
+                            Text(
+                                text = chk.text,
+                                color = if (chk.checked) muted else onSurface,
+                                fontFamily = family,
+                                fontSize = (10f * scale).sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -1094,7 +1201,7 @@ private fun LiveTilePreviewContent(
                     ?: liveData.folders.firstOrNull()
                 val folderTint = accent
                 val folderItems = if (folder != null) {
-                    liveData.folderItems.filter { it.folderId == folder.folderId }
+                    liveData.folderItems.filter { it.folderId == folder.folderId }.sortedBy { it.sortOrder }
                 } else {
                     emptyList()
                 }
@@ -1173,57 +1280,99 @@ private fun LiveTilePreviewContent(
                         )
                     }
                 } else {
-                    val cols = (tile.colSpan.coerceIn(1, 6) * 2).coerceIn(2, 6)
-                    val rows = (slotHeightDp / 42f).toInt().coerceIn(1, 3)
-                    val cap = (cols * rows).coerceAtMost(dockCfg.maxSlots.coerceIn(2, 12))
-                    val needsOverflow = launchableItems.size > cap || hasNestedWidgets
-                    val appSlots = if (needsOverflow) (cap - 1).coerceAtLeast(1) else cap
-                    val visibleApps = launchableItems.take(appSlots)
-                    val extraCount = (launchableItems.size - visibleApps.size).coerceAtLeast(0) +
-                        folderItems.count {
-                            it.itemType == DeckItemType.INTERNAL_WIDGET.name || it.itemType == DeckItemType.EXTERNAL_APPWIDGET_HOOK.name
-                        }
-                    val slotEntries = buildList<String?> {
-                        visibleApps.forEach { add(it.label.take(1).uppercase(locale)) }
-                        if (needsOverflow) add("+${extraCount.coerceAtLeast(1)}")
-                    }
-                    val gridRows = slotEntries.chunked(cols)
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    val metrics = TileSizeClass.fromDimensions(slotWidthDp, slotHeightDp)
+                        .metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
+                    val showLabels = dockCfg.showAppLabels && metrics.innerHeightDp >= 88f
+                    val autoGrid = metrics.computeAutoDockGrid(showLabels)
+                    val visibleItems = launchableItems.take(autoGrid.capacity)
+                    val gridRows = visibleItems.chunked(autoGrid.cols)
+                    val tileSizeDp = autoGrid.tileSizeDp.coerceIn(28f, 44f)
+                    val rowUnitDp = tileSizeDp + if (showLabels) 12f else 0f
+                    val rowCount = gridRows.size.coerceAtLeast(1)
+                    val pillHeightDp = (rowCount * rowUnitDp + (rowCount - 1) * 5f).coerceAtLeast(tileSizeDp)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(onSurface.copy(alpha = 0.07f))
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        gridRows.forEach { rowEntries ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                rowEntries.forEach { badge ->
-                                    val isOverflow = badge != null && badge.startsWith("+")
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(32.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(
-                                                if (isOverflow) folderTint.copy(alpha = 0.22f)
-                                                else onSurface.copy(alpha = 0.08f),
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = badge.orEmpty(),
-                                            color = folderTint,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp,
-                                            maxLines = 1,
-                                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            gridRows.forEach { rowEntries ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    rowEntries.forEach { entry ->
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(tileSizeDp.dp)
+                                                    .clip(RoundedCornerShape((tileSizeDp * 0.30f).coerceIn(8f, 14f).dp))
+                                                    .background(onSurface.copy(alpha = 0.14f)),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = entry.label.take(1).uppercase(locale),
+                                                    color = folderTint,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                            if (showLabels) {
+                                                Text(
+                                                    text = entry.label,
+                                                    color = muted,
+                                                    fontFamily = family,
+                                                    fontSize = 8.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    repeat((autoGrid.cols - rowEntries.size).coerceAtLeast(0)) {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
-                                repeat(cols - rowEntries.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
                             }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .width(autoGrid.pillWidthDp.coerceIn(44f, 62f).dp)
+                                .height(pillHeightDp.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(folderTint.copy(alpha = 0.22f))
+                                .padding(horizontal = 4.dp, vertical = 3.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(RainDroidIcons.byKey(folder?.iconName)),
+                                contentDescription = null,
+                                tint = folderTint,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "Dock",
+                                color = onSurface,
+                                fontFamily = family,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 8.5.sp,
+                                maxLines = 1,
+                            )
                         }
                     }
                 }

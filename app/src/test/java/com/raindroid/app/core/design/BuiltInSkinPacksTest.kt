@@ -8,14 +8,24 @@ import org.junit.Test
 class BuiltInSkinPacksTest {
 
     @Test
-    fun shipsFiveDistinctiveStarterSkinPacks() {
-        assertEquals(5, BuiltInSkinPacks.all.size)
+    fun shipsSixDistinctiveStarterSkinPacks() {
+        assertEquals(6, BuiltInSkinPacks.all.size)
         val ids = BuiltInSkinPacks.all.map { it.id }.toSet()
-        assertEquals(5, ids.size)
+        assertEquals(6, ids.size)
         BuiltInSkinPacks.all.forEach { pack ->
             assertTrue("Pack ${pack.name} must include sample tiles", pack.sampleCanvasSpec.tiles.isNotEmpty())
             assertNotNull(BuiltInSkinPacks.byId(pack.id))
         }
+    }
+
+    @Test
+    fun oneUiGlassResolvesWithSpecularRimAndPillCorners() {
+        val pack = BuiltInSkinPacks.oneUiGlass
+        val resolved = BuiltInSkinPacks.resolveTokens(ThemePresetId.ONE_UI_GLASS, isSystemDark = true)
+        assertEquals(pack.themeTokens, resolved)
+        assertEquals(1f, resolved.borderWidthDp, 0.001f)
+        assertEquals(0.50f, resolved.surfaceAlpha, 0.001f)
+        assertEquals(24, resolved.cornerRadiusDp)
     }
 
     @Test

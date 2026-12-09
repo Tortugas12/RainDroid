@@ -176,12 +176,28 @@ fun StudioThemeTab(
         )
 
         ThemeSwitchRow(
-            label = "1dp Specular Rim",
+            label = "Card Outlines (1dp Border)",
             checked = tokens.borderWidthDp > 0f,
             onCheckedChange = { on ->
-                onUpdateConfig(config.copy(themeTokens = tokens.copy(borderWidthDp = if (on) 1f else 0f)))
+                onUpdateConfig(
+                    config.copy(
+                        themeTokens = tokens.copy(borderWidthDp = if (on) 1f else 0f),
+                        canvasSpec = config.canvasSpec.copy(
+                            tiles = config.canvasSpec.tiles.map { t ->
+                                t.copy(styleOverride = t.styleOverride?.copy(borderWidthDp = null))
+                            },
+                        ),
+                    ),
+                )
             },
         )
+        if (activeCardSurface == SurfaceStyle.FRAMELESS) {
+            Text(
+                text = "Switch Card Surface to Frosted Glass or Solid Card to show outlines.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         Text(text = "Font", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

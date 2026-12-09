@@ -1,6 +1,8 @@
 package com.raindroid.app.ui.studio
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
@@ -74,6 +77,7 @@ import com.raindroid.app.data.repo.FolderGridLayoutReducer
 import com.raindroid.app.data.repo.InstalledAppInfo
 import com.raindroid.app.di.AppContainer
 import com.raindroid.app.ui.popup.DeckPopupActivity
+import com.raindroid.app.widget.WidgetBitmapMemory
 import com.raindroid.app.widget.WidgetModuleType
 import kotlinx.coroutines.launch
 
@@ -100,6 +104,7 @@ fun FoldersVaultScreen(
     var createNoteOpen by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf<PinnedNoteEntity?>(null) }
     var addShortcutFolderId by remember { mutableStateOf<String?>(null) }
+    var editingShortcutItem by remember { mutableStateOf<DeckFolderItemEntity?>(null) }
 
     var pendingEmbedFolderId by remember { mutableStateOf<String?>(null) }
     var pendingEmbedWidgetId by remember { androidx.compose.runtime.mutableIntStateOf(-1) }
@@ -511,6 +516,11 @@ fun FoldersVaultScreen(
                 } else {
                     items(allShortcuts, key = { it.itemId }) { item ->
                         val payload = container.appLauncherRepository.decodeShortcutPayload(item.payloadJson)
+                        val customBmp = remember(payload?.customIconPath) {
+                            WidgetBitmapMemory.loadShortcutIconBitmap(payload?.customIconPath, 96)
+                        }
+                        val shortcutTint = payload?.tintHex?.let { Color(ColorMath.parseHex(it)) }
+                            ?: MaterialTheme.colorScheme.primary
                         RainCard(
                             surfaceStyle = SurfaceStyle.SOLID_CARD,
                             onClick = {
@@ -521,12 +531,30 @@ fun FoldersVaultScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    painter = painterResource(RainDroidIcons.Shortcut),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp),
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(shortcutTint.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (customBmp != null && !customBmp.isRecycled) {
+                                        Image(
+                                            bitmap = customBmp.asImageBitmap(),
+                                            contentDescription = item.label,
+                                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)),
+                                        )
+                                    } else {
+                                        Icon(
+                                            painter = painterResource(
+                                                RainDroidIcons.byKey(payload?.iconName ?: "shortcut"),
+                                            ),
+                                            contentDescription = item.label,
+                                            tint = shortcutTint,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(text = item.label, style = MaterialTheme.typography.titleSmall)
@@ -536,6 +564,13 @@ fun FoldersVaultScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(onClick = { editingShortcutItem = item }) {
+                                    Icon(
+                                        painter = painterResource(RainDroidIcons.Edit),
+                                        contentDescription = "Edit shortcut",
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                                 IconButton(onClick = {
@@ -605,14 +640,47 @@ fun FoldersVaultScreen(
     }
 
     addShortcutFolderId?.let { fId ->
-        AddShortcutDialog(
+        ShortcutEditorDialog(
             onDismiss = { addShortcutFolderId = null },
-            onSave = { label, uri ->
+            onSave = { label, uri, iconName, tintHex, customIconPath ->
                 scope.launch {
-                    container.appLauncherRepository.addShortcutToFolder(fId, label, uri)
-                    container.widgetSyncCoordinator.requestRefresh("shortcut_added")
+                    container.appLauncherRepository.addShortcutToFolder(
+                        folderId = fId,
+                        label = label,
+                        uriOrIntent = uri,
+                        iconName = iconName,
+                        tintHex = tintHex,
+                        customIconPath = customIconPath,
+                    )
+                    container.widgetSyncCoordinator.requestRefresh("shortcut_updated")
                 }
                 addShortcutFolderId = null
+            },
+        )
+    }
+
+    editingShortcutItem?.let { item ->
+        val existingPayload = container.appLauncherRepository.decodeShortcutPayload(item.payloadJson)
+        ShortcutEditorDialog(
+            initialLabel = item.label,
+            initialUri = existingPayload?.uriOrIntent ?: "https://",
+            initialIconName = existingPayload?.iconName ?: "shortcut",
+            initialTintHex = existingPayload?.tintHex ?: "#38BDF8",
+            initialCustomIconPath = existingPayload?.customIconPath,
+            onDismiss = { editingShortcutItem = null },
+            onSave = { label, uri, iconName, tintHex, customIconPath ->
+                scope.launch {
+                    container.appLauncherRepository.updateShortcutItem(
+                        itemId = item.itemId,
+                        label = label,
+                        uriOrIntent = uri,
+                        iconName = iconName,
+                        tintHex = tintHex,
+                        customIconPath = customIconPath,
+                    )
+                    container.widgetSyncCoordinator.requestRefresh("shortcut_updated")
+                }
+                editingShortcutItem = null
             },
         )
     }
@@ -947,43 +1015,6 @@ private fun AssignFolderItemsDialog(
         },
         confirmButton = {
             Button(onClick = onDismiss) { Text(text = "Done") }
-        },
-    )
-}
-
-@Composable
-private fun AddShortcutDialog(
-    onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit,
-) {
-    var label by remember { mutableStateOf("") }
-    var uri by remember { mutableStateOf("https://") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = "Add Shortcut") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = { Text(text = "Label") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = uri,
-                    onValueChange = { uri = it },
-                    label = { Text(text = "URL or intent:// URI") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onSave(label, uri) }) { Text(text = "Add") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(text = "Cancel") }
         },
     )
 }

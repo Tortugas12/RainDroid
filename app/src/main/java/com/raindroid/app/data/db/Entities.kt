@@ -64,6 +64,7 @@ data class ShortcutPayload(
     val uriOrIntent: String,
     val iconName: String = "shortcut",
     val tintHex: String = "#38BDF8",
+    val customIconPath: String? = null,
 )
 
 @Serializable

@@ -141,4 +141,36 @@ data class TileMetrics(
         val byWidth = (innerWidthDp / 48f).toInt().coerceIn(3, 5)
         return byWidth.coerceAtMost(maxAvailable.coerceAtLeast(0))
     }
+
+    fun computeAutoDockGrid(showLabels: Boolean): AutoDockGrid {
+        val pillWidthDp = scaledDp(58f, 48f, 70f)
+        val shelfPadH = 14f
+        val shelfPadV = if (isUltraCompactHeight) 8f else 14f
+        val availW = (innerWidthDp - pillWidthDp - 6f - shelfPadH).coerceAtLeast(36f)
+        val availH = (innerHeightDp - shelfPadV).coerceAtLeast(32f)
+        val labelH = if (showLabels && innerHeightDp >= 88f) 15f else 0f
+        val gap = 6f
+
+        val maxCols = ((availW + gap) / (34f + gap)).toInt().coerceIn(1, 6)
+        val maxRows = ((availH + gap) / (34f + labelH + gap)).toInt().coerceIn(1, 4)
+
+        val cellW = (availW - gap * (maxCols - 1)) / maxCols.toFloat()
+        val cellH = (availH - gap * (maxRows - 1)) / maxRows.toFloat() - labelH
+        val tileSize = minOf(cellW, cellH).coerceIn(32f, 62f)
+        return AutoDockGrid(
+            cols = maxCols,
+            rows = maxRows,
+            tileSizeDp = tileSize,
+            pillWidthDp = pillWidthDp,
+        )
+    }
+}
+
+data class AutoDockGrid(
+    val cols: Int,
+    val rows: Int,
+    val tileSizeDp: Float,
+    val pillWidthDp: Float,
+) {
+    val capacity: Int get() = cols * rows
 }

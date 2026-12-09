@@ -31,6 +31,7 @@ data class WidgetHoistedBitmaps(
     val batteryDetailRing: Bitmap? = null,
     val analogClockDial: Bitmap? = null,
     val appIcons: Map<String, Bitmap> = emptyMap(),
+    val shortcutIcons: Map<String, Bitmap> = emptyMap(),
 )
 
 object WidgetBitmapMemory {
@@ -284,5 +285,79 @@ object WidgetBitmapMemory {
             textArgb = textArgb,
         )
         return Triple(bat, ram, disk)
+    }
+
+    private val glassCardCache = android.util.LruCache<String, Bitmap>(24)
+
+    /**
+     * Renders a true hollow-stroke rounded-rect glass card bitmap (pure translucent fill +
+     * crisp 1dp top-lit specular glass perimeter stroke, zero double-alpha interior washout).
+     * Returns null safely on JVM unit tests where Android Bitmap/Canvas are stubbed.
+     */
+    fun renderGlassCardBitmap(
+        widthDp: Float,
+        heightDp: Float,
+        cornerRadiusDp: Int,
+        backgroundArgb: Int,
+        borderArgb: Int,
+        isFrostedGlass: Boolean,
+    ): Bitmap? = runCatching {
+        val safeW = widthDp.coerceIn(40f, 520f)
+        val safeH = heightDp.coerceIn(32f, 520f)
+        val longest = max(safeW, safeH)
+        val scale = if (longest > 220f) 220f / longest else 1f
+        val pxW = (safeW * scale).toInt().coerceAtLeast(24)
+        val pxH = (safeH * scale).toInt().coerceAtLeast(24)
+        val radiusPx = (cornerRadiusDp * scale).coerceIn(0f, minOf(pxW, pxH) / 2f)
+        val strokePx = (1.15f * scale).coerceAtLeast(1f)
+
+        val key = "${pxW}x${pxH}_r${radiusPx.toInt()}_bg${backgroundArgb}_bd${borderArgb}_fg$isFrostedGlass"
+        glassCardCache.get(key)?.takeIf { !it.isRecycled }?.let { return@runCatching it }
+
+        val bmp = createBitmap(pxW, pxH)
+        val canvas = Canvas(bmp)
+        val inset = strokePx * 0.5f
+        val rect = RectF(inset, inset, pxW - inset, pxH - inset)
+
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = backgroundArgb
+        }
+        canvas.drawRoundRect(rect, radiusPx, radiusPx, fillPaint)
+
+        val topRim = ColorMath.withAlpha(
+            ColorMath.blendArgb(borderArgb, 0xFFFFFFFF.toInt(), if (isFrostedGlass) 0.45f else 0.18f),
+            if (isFrostedGlass) 0.42f else 0.55f,
+        )
+        val bottomRim = ColorMath.withAlpha(
+            ColorMath.blendArgb(borderArgb, 0xFFFFFFFF.toInt(), if (isFrostedGlass) 0.18f else 0.08f),
+            if (isFrostedGlass) 0.18f else 0.32f,
+        )
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokePx
+            shader = LinearGradient(
+                0f,
+                0f,
+                pxW.toFloat(),
+                pxH.toFloat(),
+                topRim,
+                bottomRim,
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRoundRect(rect, radiusPx, radiusPx, strokePaint)
+        glassCardCache.put(key, bmp)
+        bmp
+    }.getOrNull()
+
+    fun loadShortcutIconBitmap(path: String?, sizePx: Int = 96): Bitmap? {
+        if (path.isNullOrBlank()) return null
+        return runCatching {
+            val file = java.io.File(path)
+            if (!file.exists()) return@runCatching null
+            val raw = android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: return@runCatching null
+            downsampleBitmap(raw, sizePx.coerceIn(24, MAX_APP_ICON_PX))
+        }.getOrNull()
     }
 }

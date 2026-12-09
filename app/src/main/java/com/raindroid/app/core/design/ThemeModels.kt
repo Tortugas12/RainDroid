@@ -80,6 +80,7 @@ enum class ThemePresetId(val displayName: String) {
     FOLLOW_SYSTEM("Follow System"),
     OBSIDIAN_HUD("Obsidian HUD"),
     FROSTED_GLASS("Frosted Glass"),
+    ONE_UI_GLASS("One UI Glass"),
     EDITORIAL_MINIMAL("Editorial Minimal"),
     CYBER_TELEMETRY("Cyber Telemetry"),
     STUDIO_PAPER("Studio Paper"),
@@ -188,18 +189,30 @@ data class CardStyleOverride(
             borderWidthDp != null ||
             cornerRadiusDp != null ||
             fontFamily != null ||
-            textScale != null ||
-            meterStyle != null ||
             showHeaderOverride != null ||
             showIconsOverride != null ||
             densityOverride != null ||
-            horizontalAlignment != HorizontalAlignChoice.START ||
             showHeader ||
             !showIcons ||
             density != DensityChoice.STANDARD
 
-    fun clearedVisualOverrides(): CardStyleOverride? =
-        if (customTitle != null) CardStyleOverride(customTitle = customTitle) else null
+    fun clearedVisualOverrides(): CardStyleOverride? {
+        val keepLayoutPrefs =
+            customTitle != null ||
+                textScale != null ||
+                meterStyle != null ||
+                horizontalAlignment != HorizontalAlignChoice.START
+        return if (keepLayoutPrefs) {
+            CardStyleOverride(
+                customTitle = customTitle,
+                textScale = textScale,
+                meterStyle = meterStyle,
+                horizontalAlignment = horizontalAlignment,
+            )
+        } else {
+            null
+        }
+    }
 }
 
 @Serializable

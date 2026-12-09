@@ -81,6 +81,16 @@ object RainDroidIcons {
     @DrawableRes val Info: Int = R.drawable.ic_rd_info
     @DrawableRes val Warning: Int = R.drawable.ic_rd_warning
     @DrawableRes val Webhook: Int = R.drawable.ic_rd_webhook
+    @DrawableRes val Globe: Int = R.drawable.ic_rd_globe
+    @DrawableRes val Home: Int = R.drawable.ic_rd_home
+    @DrawableRes val Server: Int = R.drawable.ic_rd_server
+    @DrawableRes val Terminal: Int = R.drawable.ic_rd_terminal
+    @DrawableRes val Video: Int = R.drawable.ic_rd_video
+    @DrawableRes val Music: Int = R.drawable.ic_rd_music
+    @DrawableRes val Mail: Int = R.drawable.ic_rd_mail
+    @DrawableRes val Chat: Int = R.drawable.ic_rd_chat
+    @DrawableRes val Code: Int = R.drawable.ic_rd_code
+    @DrawableRes val Star: Int = R.drawable.ic_rd_star
 
     val folderIconChoices: List<Pair<String, Int>> = listOf(
         "folder" to Folder,
@@ -93,6 +103,31 @@ object RainDroidIcons {
         "clock" to Clock,
         "battery" to Battery,
         "skin_pack" to SkinPack,
+    )
+
+    val shortcutIconChoices: List<Pair<String, Int>> = listOf(
+        "shortcut" to Shortcut,
+        "globe" to Globe,
+        "home" to Home,
+        "server" to Server,
+        "terminal" to Terminal,
+        "code" to Code,
+        "video" to Video,
+        "music" to Music,
+        "mail" to Mail,
+        "chat" to Chat,
+        "star" to Star,
+        "search" to Search,
+        "calendar" to Calendar,
+        "note" to Note,
+        "clock" to Clock,
+        "play" to Play,
+        "notifications" to Notifications,
+        "webhook" to Webhook,
+        "folder" to Folder,
+        "settings" to Settings,
+        "battery" to Battery,
+        "storage" to Storage,
     )
 
     @DrawableRes
@@ -118,6 +153,17 @@ object RainDroidIcons {
         "note" -> Note
         "gear" -> Gear
         "webhook" -> Webhook
+        "search" -> Search
+        "globe" -> Globe
+        "home" -> Home
+        "server" -> Server
+        "terminal" -> Terminal
+        "video" -> Video
+        "music" -> Music
+        "mail" -> Mail
+        "chat" -> Chat
+        "code" -> Code
+        "star" -> Star
         else -> Folder
     }
 

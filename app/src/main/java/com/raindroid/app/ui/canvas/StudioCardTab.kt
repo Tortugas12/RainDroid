@@ -45,6 +45,7 @@ import com.raindroid.app.core.design.HorizontalAlignChoice
 import com.raindroid.app.core.design.MeterStyle
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.SurfaceStyle
+import com.raindroid.app.core.design.TextScaleChoice
 import com.raindroid.app.data.db.DeckFolderItemEntity
 import com.raindroid.app.data.db.SmartFolderEntity
 import com.raindroid.app.data.repo.InstalledAppInfo
@@ -119,6 +120,51 @@ fun StudioCardTab(
         CardContentSection(tile, folders, allFolderItems, installedApps, appsLoading, updateData, { onCreateFolder(it, tile.id) }, onAddAppToFolder, onReorderFolderItem, onRemoveFolderItem)
 
         HorizontalDivider()
+        Text(text = "Card Layout", style = MaterialTheme.typography.labelLarge)
+        Text(text = "Text Size", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(
+                selected = ov.textScale == null,
+                onClick = { updateOverride(ov.copy(textScale = null)) },
+                label = { Text("Theme") },
+            )
+            TextScaleChoice.entries.forEach { s ->
+                FilterChip(
+                    selected = ov.textScale == s,
+                    onClick = { updateOverride(ov.copy(textScale = s)) },
+                    label = { Text(s.displayName) },
+                )
+            }
+        }
+        Text(text = "Text Alignment", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            HorizontalAlignChoice.entries.forEach { a ->
+                FilterChip(
+                    selected = ov.horizontalAlignment == a,
+                    onClick = { updateOverride(ov.copy(horizontalAlignment = a)) },
+                    label = { Text(a.displayName) },
+                )
+            }
+        }
+        if (tile.moduleType == WidgetModuleType.TELEMETRY || tile.moduleType == WidgetModuleType.BATTERY_DETAIL) {
+            Text(text = "Meter Style", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = ov.meterStyle == null,
+                    onClick = { updateOverride(ov.copy(meterStyle = null)) },
+                    label = { Text("Theme") },
+                )
+                MeterStyle.entries.forEach { m ->
+                    FilterChip(
+                        selected = ov.meterStyle == m,
+                        onClick = { updateOverride(ov.copy(meterStyle = m)) },
+                        label = { Text(m.displayName) },
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider()
         CardSwitchRow("Custom Look for This Card", customLookExpanded) { enabled ->
             customLookExpanded = enabled
             if (!enabled) onUpdateConfig(config.copy(canvasSpec = GridLayoutReducer.updateTileStyle(config.canvasSpec, tile.id, ov.clearedVisualOverrides())))
@@ -147,11 +193,6 @@ fun StudioCardTab(
                 FontFamilyChoice.glanceSupported.forEach { f ->
                     FilterChip(selected = ov.effectiveFontFamily(config.themeTokens) == f, onClick = { updateOverride(ov.copy(fontFamily = f)) }, label = { Text(f.displayName) })
                 }
-            }
-            Text(text = "Alignment & Meter", style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                HorizontalAlignChoice.entries.forEach { a -> FilterChip(selected = ov.horizontalAlignment == a, onClick = { updateOverride(ov.copy(horizontalAlignment = a)) }, label = { Text(a.displayName) }) }
-                MeterStyle.entries.forEach { m -> FilterChip(selected = ov.effectiveMeterStyle(config.themeTokens) == m, onClick = { updateOverride(ov.copy(meterStyle = m)) }, label = { Text(m.displayName) }) }
             }
             OutlinedTextField(value = ov.customTitle.orEmpty(), onValueChange = { txt -> updateOverride(ov.copy(customTitle = txt.ifBlank { null })) }, label = { Text("Custom Header Label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -208,15 +249,16 @@ private fun CardContentSection(
                 )
             }
             val dockCfg = TileConfigCodec.decodeQuickDock(tile.customConfigJson)
-            Text(text = "Card Layout", style = MaterialTheme.typography.labelLarge)
+            Text(text = "Dock Style", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 QuickDockCardStyle.entries.forEach { s -> FilterChip(selected = dockCfg.cardStyle == s, onClick = { updateData(TileConfigCodec.encodeQuickDock(dockCfg.copy(cardStyle = s)), tile.folderId, false) }, label = { Text(s.displayName) }) }
             }
             CardSwitchRow("Show App Labels", dockCfg.showAppLabels) { on -> updateData(TileConfigCodec.encodeQuickDock(dockCfg.copy(showAppLabels = on)), tile.folderId, false) }
-            Text(text = "Max Grid Slots", style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(4, 6, 8, 12).forEach { c -> FilterChip(selected = dockCfg.maxSlots == c, onClick = { updateData(TileConfigCodec.encodeQuickDock(dockCfg.copy(maxSlots = c)), tile.folderId, false) }, label = { Text("$c") }) }
-            }
+            Text(
+                text = "Icons auto-arrange to fit card size in folder order. Tap card to open Dock.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         WidgetModuleType.COMMAND_PILL -> {
             val dockCfg = TileConfigCodec.decodeCommandDock(tile.customConfigJson)

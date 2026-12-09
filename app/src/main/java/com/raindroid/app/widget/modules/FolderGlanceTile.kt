@@ -54,6 +54,8 @@ data class GlanceFolderItemDisplay(
     val activityName: String = "",
     val shortcutUri: String = "",
     val iconKey: String = "shortcut",
+    val customIconPath: String? = null,
+    val tintHex: String = "#38BDF8",
 )
 
 data class GlanceFolderDisplay(
@@ -73,6 +75,7 @@ fun FolderGlanceTile(
     appWidgetId: Int,
     expandedFolderId: String?,
     appIcons: Map<String, Bitmap>,
+    shortcutIcons: Map<String, Bitmap> = emptyMap(),
     tileId: String = "",
     sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
     appContext: Context? = null,
@@ -251,188 +254,134 @@ fun FolderGlanceTile(
     }
 
     val showLabels = dockConfig.showAppLabels && metrics.innerHeightDp >= 88f
-    val shelfInnerWidthDp = (metrics.innerWidthDp - 16f).coerceAtLeast(80f)
-    val maxSlotsCap = dockConfig.maxSlots.coerceIn(2, 12)
-    val baseMaxCols = (shelfInnerWidthDp / 58f).toInt().coerceIn(2, 6)
-    val prelimRowCount = if (metrics.innerHeightDp >= 136f && launchableItems.size > baseMaxCols) {
-        ((metrics.innerHeightDp - 16f) / (if (showLabels) 72f else 58f)).toInt().coerceIn(1, 3)
-    } else {
-        1
-    }
-    val prelimCapacity = (baseMaxCols * prelimRowCount).coerceAtMost(maxSlotsCap)
-    val prelimNeedsOverflow = launchableItems.size > prelimCapacity || hasNestedWidgets
-    val rightPillWidthDp = if (prelimNeedsOverflow) metrics.scaledDp(74f, 62f, 88f) else 0f
-
-    val availableCols = ((shelfInnerWidthDp - rightPillWidthDp) / 56f).toInt().coerceIn(2, 6)
-    val singleRowVisibleCount = minOf(availableCols, launchableItems.size.coerceAtLeast(1))
-    val tileSizeDp = metrics.fitDockTileSizeDp(
-        slotCount = singleRowVisibleCount,
-        showLabels = showLabels,
-        reserveRightPillDp = rightPillWidthDp,
-    )
-    val rowUnitHeightDp = tileSizeDp + if (showLabels) 16f else 6f
-    val canMultiRow = metrics.innerHeightDp >= rowUnitHeightDp * 2f + 16f && launchableItems.size > availableCols
-    val rowCount = if (canMultiRow) {
-        ((metrics.innerHeightDp - 16f) / rowUnitHeightDp).toInt().coerceIn(2, 3)
-    } else {
-        1
-    }
-    val totalCapacity = (availableCols * rowCount).coerceAtMost(maxSlotsCap)
-    val visibleApps = launchableItems.take(totalCapacity)
-    val effectiveCols = minOf(availableCols, visibleApps.size.coerceAtLeast(1))
-    val rawFinalTileSizeDp = if (effectiveCols != singleRowVisibleCount) {
-        metrics.fitDockTileSizeDp(
-            slotCount = effectiveCols,
-            showLabels = showLabels,
-            reserveRightPillDp = rightPillWidthDp,
-        )
-    } else {
-        tileSizeDp
-    }
-    val shelfVertPadDp = if (metrics.isUltraCompactHeight) 4f else 7f
-    val topChromeDp = if (metrics.isUltraCompactHeight) 0f else 7f
-    val labelReserveDp = if (showLabels) 16f else 0f
-    val maxHeightPerRowDp = ((metrics.innerHeightDp - topChromeDp - (rowCount - 1) * 6f) / rowCount - shelfVertPadDp * 2f - labelReserveDp)
-        .coerceAtLeast(30f)
-    val finalTileSizeDp = minOf(rawFinalTileSizeDp, maxHeightPerRowDp).coerceAtLeast(30f)
-    val appIconSize = (finalTileSizeDp * 0.74f).dp
-    val fallbackIconSize = (finalTileSizeDp * 0.52f).dp
-    val tileCorner = (finalTileSizeDp * 0.28f).coerceIn(12f, 18f).dp
-    val labelSp = metrics.scaledSp(10f, 9f, 11.5f, appearance.textScale.multiplier)
-    val nestedWidgetCount = folder.items.count {
-        it.itemType == DeckItemType.INTERNAL_WIDGET || it.itemType == DeckItemType.EXTERNAL_APPWIDGET_HOOK
-    }
-    val extraCount = (launchableItems.size - visibleApps.size).coerceAtLeast(0) + nestedWidgetCount
-    val needsOverflow = extraCount > 0 || hasNestedWidgets
-    val appRows = visibleApps.chunked(effectiveCols)
-    val pillHeightDp = finalTileSizeDp
+    val autoGrid = metrics.computeAutoDockGrid(showLabels)
+    val visibleItems = launchableItems.take(autoGrid.capacity)
+    val itemRows = visibleItems.chunked(autoGrid.cols)
+    val tileSizeDp = autoGrid.tileSizeDp
+    val appIconSize = (tileSizeDp * 0.72f).dp
+    val fallbackIconSize = (tileSizeDp * 0.50f).dp
+    val tileCorner = (tileSizeDp * 0.30f).coerceIn(10f, 18f).dp
+    val labelSp = metrics.scaledSp(9.5f, 8.5f, 11f, appearance.textScale.multiplier)
+    val shelfVertPad = if (metrics.isUltraCompactHeight) 4.dp else 7.dp
+    val rowUnitHeightDp = tileSizeDp + if (showLabels) 15f else 0f
+    val rowCount = itemRows.size.coerceAtLeast(1)
+    val pillHeightDp = (rowCount * rowUnitHeightDp + (rowCount - 1) * 6f).coerceAtLeast(tileSizeDp)
 
     RainGlanceTileContainer(
         appearance = appearance,
         defaultTitle = folder.name,
         iconRes = RainDroidIcons.byKey(folder.iconName),
-        verticalAlignment = if (appRows.size > 1) Alignment.Top else Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier,
         onClick = popupAction,
     ) {
-        if (!metrics.isUltraCompactHeight) {
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .cornerRadius(1.dp)
-                    .background(Color(ColorMath.withAlpha(folderTint, 0.55f))),
-            ) {}
-            Spacer(modifier = GlanceModifier.height(5.dp))
-        }
-
-        appRows.forEachIndexed { rowIdx, rowApps ->
-            if (rowIdx > 0) Spacer(modifier = GlanceModifier.height(6.dp))
-            Row(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .cornerRadius(16.dp)
-                    .background(Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.07f)))
-                    .padding(horizontal = 8.dp, vertical = if (metrics.isUltraCompactHeight) 4.dp else 7.dp),
+        Row(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .cornerRadius(16.dp)
+                .background(Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.07f)))
+                .padding(horizontal = 7.dp, vertical = shelfVertPad),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = GlanceModifier.defaultWeight(),
+                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                rowApps.forEach { item ->
-                    val itemClick = when (item.itemType) {
-                        DeckItemType.APP -> WidgetDirectIntents.launchApp(
-                            appContext = appContext,
-                            packageName = item.packageName,
-                            activityName = item.activityName,
-                        )
-                        DeckItemType.SHORTCUT -> actionRunCallback<OpenShortcutActionCallback>(
-                            actionParametersOf(WidgetActionKeys.SHORTCUT_URI to item.shortcutUri),
-                        )
-                        DeckItemType.INTERNAL_WIDGET, DeckItemType.EXTERNAL_APPWIDGET_HOOK -> popupAction
-                    }
-                    val bmp = if (item.itemType == DeckItemType.APP) appIcons[item.packageName] else null
-                    Column(
-                        modifier = GlanceModifier.defaultWeight(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            modifier = GlanceModifier
-                                .size(finalTileSizeDp.dp)
-                                .cornerRadius(tileCorner)
-                                .background(Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.12f)))
-                                .clickable(itemClick),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (item.itemType == DeckItemType.APP && bmp != null && !bmp.isRecycled) {
-                                Image(
-                                    provider = ImageProvider(bmp),
-                                    contentDescription = item.label,
-                                    modifier = GlanceModifier.size(appIconSize),
-                                )
-                            } else {
-                                Image(
-                                    provider = ImageProvider(RainDroidIcons.byKey(item.iconKey)),
-                                    contentDescription = item.label,
-                                    colorFilter = ColorFilter.tint(folderTint.toGlanceColorProvider()),
-                                    modifier = GlanceModifier.size(fallbackIconSize),
-                                )
-                            }
-                        }
-                        if (showLabels) {
-                            Spacer(modifier = GlanceModifier.height(2.dp))
-                            Text(
-                                text = item.label,
-                                maxLines = 1,
-                                style = TextStyle(
-                                    color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                                    fontSize = labelSp.sp,
-                                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                                ),
-                            )
-                        }
-                    }
-                }
-
-                if (needsOverflow && rowIdx == appRows.lastIndex) {
-                    Spacer(modifier = GlanceModifier.width(6.dp))
-                    Column(
-                        modifier = GlanceModifier
-                            .width(rightPillWidthDp.coerceAtLeast(62f).dp)
-                            .height(pillHeightDp.dp)
-                            .cornerRadius(14.dp)
-                            .background(Color(ColorMath.withAlpha(folderTint, 0.22f)))
-                            .clickable(popupAction)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                itemRows.forEachIndexed { rowIdx, rowItems ->
+                    if (rowIdx > 0) Spacer(modifier = GlanceModifier.height(6.dp))
+                    Row(
+                        modifier = GlanceModifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Image(
-                            provider = ImageProvider(RainDroidIcons.byKey(folder.iconName)),
-                            contentDescription = null,
-                            colorFilter = ColorFilter.tint(folderTint.toGlanceColorProvider()),
-                            modifier = GlanceModifier.size(metrics.scaledDp(13f, 11f, 17f).dp),
-                        )
-                        Text(
-                            text = "+${extraCount.coerceAtLeast(1)}",
-                            maxLines = 1,
-                            style = TextStyle(
-                                color = folderTint.toGlanceColorProvider(),
-                                fontSize = metrics.scaledSp(11.5f, 10f, 14f).sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                            ),
-                        )
-                        if (!metrics.isUltraCompactHeight && pillHeightDp >= 46f) {
-                            Text(
-                                text = "Dock",
-                                maxLines = 1,
-                                style = TextStyle(
-                                    color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                                    fontSize = 8.5.sp,
-                                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                                ),
-                            )
+                        rowItems.forEach { item ->
+                            val itemBmp = when (item.itemType) {
+                                DeckItemType.APP -> appIcons[item.packageName]
+                                DeckItemType.SHORTCUT -> shortcutIcons[item.itemId]
+                                else -> null
+                            }
+                            val itemTint = if (item.itemType == DeckItemType.SHORTCUT) {
+                                ColorMath.parseHex(item.tintHex, folderTint)
+                            } else {
+                                folderTint
+                            }
+                            Column(
+                                modifier = GlanceModifier.defaultWeight(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
+                                    modifier = GlanceModifier
+                                        .size(tileSizeDp.dp)
+                                        .cornerRadius(tileCorner)
+                                        .background(Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.14f))),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (itemBmp != null && !itemBmp.isRecycled) {
+                                        Image(
+                                            provider = ImageProvider(itemBmp),
+                                            contentDescription = item.label,
+                                            modifier = GlanceModifier.size(appIconSize),
+                                        )
+                                    } else {
+                                        Image(
+                                            provider = ImageProvider(RainDroidIcons.byKey(item.iconKey)),
+                                            contentDescription = item.label,
+                                            colorFilter = ColorFilter.tint(itemTint.toGlanceColorProvider()),
+                                            modifier = GlanceModifier.size(fallbackIconSize),
+                                        )
+                                    }
+                                }
+                                if (showLabels) {
+                                    Spacer(modifier = GlanceModifier.height(2.dp))
+                                    Text(
+                                        text = item.label,
+                                        maxLines = 1,
+                                        style = TextStyle(
+                                            color = appearance.mutedTextArgb.toGlanceColorProvider(),
+                                            fontSize = labelSp.sp,
+                                            fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                        repeat((autoGrid.cols - rowItems.size).coerceAtLeast(0)) {
+                            Spacer(modifier = GlanceModifier.defaultWeight())
                         }
                     }
                 }
+            }
+
+            Spacer(modifier = GlanceModifier.width(6.dp))
+
+            Column(
+                modifier = GlanceModifier
+                    .width(autoGrid.pillWidthDp.dp)
+                    .height(pillHeightDp.dp)
+                    .cornerRadius(14.dp)
+                    .background(Color(ColorMath.withAlpha(folderTint, 0.22f)))
+                    .clickable(popupAction)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(
+                    provider = ImageProvider(RainDroidIcons.byKey(folder.iconName)),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(folderTint.toGlanceColorProvider()),
+                    modifier = GlanceModifier.size(metrics.scaledDp(15f, 12f, 20f).dp),
+                )
+                Spacer(modifier = GlanceModifier.height(2.dp))
+                Text(
+                    text = "Dock",
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = appearance.onSurfaceArgb.toGlanceColorProvider(),
+                        fontSize = metrics.scaledSp(9.5f, 8.5f, 11.5f).sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                    ),
+                )
             }
         }
     }

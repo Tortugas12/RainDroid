@@ -2,6 +2,7 @@ package com.raindroid.app.widget.modules
 
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -17,6 +18,7 @@ import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.ColumnScope
+import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
@@ -30,11 +32,13 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.FontFamilyChoice
 import com.raindroid.app.core.design.HorizontalAlignChoice
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.core.design.SurfaceStyle
+import com.raindroid.app.widget.WidgetBitmapMemory
+
+val LocalTileSlotDp = compositionLocalOf { 220f to 100f }
 
 fun Int.toGlanceColorProvider(): ColorProvider = ColorProvider(Color(this))
 
@@ -96,23 +100,46 @@ fun RainGlanceTileContainer(
             content()
         }
     } else {
-        val specularRim = ColorMath.blendArgb(appearance.borderArgb, 0xFFFFFFFF.toInt(), 0.24f)
-        val rimColor = Color(ColorMath.withAlpha(specularRim, 0.42f))
-        val innerRadius = (appearance.cornerRadiusDp - 1).coerceAtLeast(0).dp
-        val innerMod = GlanceModifier
-            .fillMaxSize()
-            .cornerRadius(innerRadius)
-            .background(Color(appearance.backgroundArgb))
-            .let { if (onClick != null) it.clickable(onClick) else it }
-            .padding(pad)
-        Box(
-            modifier = modifier
+        val (slotW, slotH) = LocalTileSlotDp.current
+        val glassBmp = WidgetBitmapMemory.renderGlassCardBitmap(
+            widthDp = slotW,
+            heightDp = slotH,
+            cornerRadiusDp = appearance.cornerRadiusDp,
+            backgroundArgb = appearance.backgroundArgb,
+            borderArgb = appearance.borderArgb,
+            isFrostedGlass = appearance.surfaceStyle == SurfaceStyle.FROSTED_GLASS,
+        )
+        if (glassBmp != null && !glassBmp.isRecycled) {
+            Box(
+                modifier = modifier.cornerRadius(radius),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    provider = ImageProvider(glassBmp),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = GlanceModifier.fillMaxSize(),
+                )
+                Column(
+                    modifier = GlanceModifier
+                        .fillMaxSize()
+                        .let { if (onClick != null) it.clickable(onClick) else it }
+                        .padding(pad),
+                    horizontalAlignment = appearance.horizontalAlignment.toGlanceHorizontalAlignment(),
+                    verticalAlignment = verticalAlignment,
+                ) {
+                    TileHeaderIfEnabled(appearance, defaultTitle, iconRes)
+                    content()
+                }
+            }
+        } else {
+            val fallbackMod = modifier
                 .cornerRadius(radius)
-                .background(rimColor)
-                .padding(1.dp),
-        ) {
+                .background(Color(appearance.backgroundArgb))
+                .let { if (onClick != null) it.clickable(onClick) else it }
+                .padding(pad)
             Column(
-                modifier = innerMod,
+                modifier = fallbackMod,
                 horizontalAlignment = appearance.horizontalAlignment.toGlanceHorizontalAlignment(),
                 verticalAlignment = verticalAlignment,
             ) {

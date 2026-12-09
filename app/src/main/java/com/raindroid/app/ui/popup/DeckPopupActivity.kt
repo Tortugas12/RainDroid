@@ -192,10 +192,17 @@ private fun DeckPopupOverlay(
                                         val appPkg = if (entry.itemType == DeckItemType.APP.name) {
                                             container.appLauncherRepository.decodeAppPayload(entry.payloadJson)?.packageName.orEmpty()
                                         } else ""
+                                        val shortcutPayload = if (entry.itemType == DeckItemType.SHORTCUT.name) {
+                                            container.appLauncherRepository.decodeShortcutPayload(entry.payloadJson)
+                                        } else null
+                                        val shortcutTint = shortcutPayload?.tintHex?.let { Color(ColorMath.parseHex(it)) } ?: folderTint
                                         PopupLaunchTile(
                                             entry = entry,
                                             packageName = appPkg,
                                             tint = folderTint,
+                                            shortcutIconKey = shortcutPayload?.iconName ?: "shortcut",
+                                            shortcutCustomIconPath = shortcutPayload?.customIconPath,
+                                            shortcutTint = shortcutTint,
                                             modifier = Modifier.weight(1f),
                                             onClick = {
                                                 when (entry.itemType) {
@@ -258,13 +265,22 @@ private fun PopupLaunchTile(
     entry: DeckFolderItemEntity,
     packageName: String,
     tint: Color,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shortcutIconKey: String = "shortcut",
+    shortcutCustomIconPath: String? = null,
+    shortcutTint: Color = tint,
 ) {
     val context = LocalContext.current
     val appIconBitmap = remember(packageName) {
         if (packageName.isNotBlank()) WidgetBitmapMemory.renderAppIconBitmap(context, packageName, sizePx = 96) else null
     }
+    val customShortcutBmp = remember(shortcutCustomIconPath) {
+        WidgetBitmapMemory.loadShortcutIconBitmap(shortcutCustomIconPath, 96)
+    }
+    val displayBitmap = appIconBitmap ?: customShortcutBmp
+    val isShortcut = entry.itemType == DeckItemType.SHORTCUT.name
+    val effectiveTint = if (isShortcut) shortcutTint else tint
     RainCard(
         modifier = modifier,
         surfaceStyle = SurfaceStyle.SOLID_CARD,
@@ -273,23 +289,23 @@ private fun PopupLaunchTile(
         onClick = onClick,
     ) {
         Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (appIconBitmap != null && !appIconBitmap.isRecycled) {
+            if (displayBitmap != null && !displayBitmap.isRecycled) {
                 Image(
-                    bitmap = appIconBitmap.asImageBitmap(),
+                    bitmap = displayBitmap.asImageBitmap(),
                     contentDescription = entry.label,
                     modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)),
                 )
             } else {
                 Box(
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.16f)),
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(effectiveTint.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painter = painterResource(
-                            if (entry.itemType == DeckItemType.SHORTCUT.name) RainDroidIcons.Shortcut else RainDroidIcons.Widgets,
+                            if (isShortcut) RainDroidIcons.byKey(shortcutIconKey) else RainDroidIcons.Widgets,
                         ),
                         contentDescription = entry.label,
-                        tint = tint,
+                        tint = effectiveTint,
                         modifier = Modifier.size(22.dp),
                     )
                 }

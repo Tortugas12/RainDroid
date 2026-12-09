@@ -93,4 +93,19 @@ class WidgetResponsivenessTest {
         assertTrue(daysCompact <= daysStandard && daysStandard <= daysLarge)
         assertEquals(0, large.fitForecastDays(maxAvailable = 0))
     }
+
+    @Test
+    fun computeAutoDockGridAdaptsColsAndRowsToCardSize() {
+        val wide4x1 = TileSizeClass.fromDimensions(320f, 84f).metrics().computeAutoDockGrid(showLabels = false)
+        assertEquals(1, wide4x1.rows)
+        assertTrue(wide4x1.cols >= 3)
+
+        val square2x2 = TileSizeClass.fromDimensions(180f, 160f).metrics().computeAutoDockGrid(showLabels = false)
+        assertTrue(square2x2.cols >= 2)
+        assertTrue(square2x2.rows >= 2)
+
+        val tall3x3 = TileSizeClass.fromDimensions(260f, 240f).metrics().computeAutoDockGrid(showLabels = true)
+        assertTrue(tall3x3.rows >= 2)
+        assertEquals(tall3x3.cols * tall3x3.rows, tall3x3.capacity)
+    }
 }

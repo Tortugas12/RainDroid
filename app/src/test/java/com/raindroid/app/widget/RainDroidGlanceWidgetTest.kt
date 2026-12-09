@@ -327,7 +327,8 @@ class RainDroidGlanceWidgetTest {
         }
         onNode(hasContentDescription("Spotify")).assertExists()
         onNode(hasContentDescription("GitHub")).assertExists()
-        onNode(hasText("+1")).assertExists()
+        onNode(hasText("Dock")).assertExists()
+        onNode(hasText("+1")).assertDoesNotExist()
         onNode(hasText("+1 Dock")).assertDoesNotExist()
         onNode(hasText("Hidden Telemetry")).assertDoesNotExist()
     }
@@ -693,10 +694,42 @@ class RainDroidGlanceWidgetTest {
         }
         onNode(hasContentDescription("Spotify")).assertExists()
         onNode(hasContentDescription("GitHub")).assertExists()
-        onNode(hasText("+1")).assertExists()
         onNode(hasText("Dock")).assertExists()
+        onNode(hasText("+1")).assertDoesNotExist()
         onNode(hasText("+1 Dock")).assertDoesNotExist()
         onNode(hasText("Hidden Telemetry")).assertDoesNotExist()
+    }
+
+    @Test
+    fun quickDockWithTwoAppsStillShowsDockPill() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(360.dp, 110.dp))
+        val twoAppFolder = GlanceFolderDisplay(
+            folderId = "fld_two",
+            name = "Quick Dock",
+            iconName = "folder",
+            tintHex = "#38BDF8",
+            presentationMode = FolderPresentationMode.POPUP_OVERLAY,
+            items = listOf(
+                GlanceFolderItemDisplay("i1", DeckItemType.APP, "Spotify", packageName = "com.spotify.music"),
+                GlanceFolderItemDisplay("i2", DeckItemType.APP, "Maps", packageName = "com.google.android.apps.maps"),
+            ),
+        )
+        val snap = buildSnapshot(
+            archetype = WidgetArchetype.SMART_FOLDER_TILE,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = GridCanvasSpec(
+                columnsPhone = 4,
+                tiles = listOf(
+                    GridTileSpec("f_two", WidgetModuleType.SMART_FOLDER, 0, 0, 4, 1, folderId = "fld_two"),
+                ),
+            ),
+        ).copy(folders = mapOf(twoAppFolder.folderId to twoAppFolder))
+        provideComposable {
+            RainDroidWidgetBody(snapshot = snap, expandedFolderId = null)
+        }
+        onNode(hasContentDescription("Spotify")).assertExists()
+        onNode(hasContentDescription("Maps")).assertExists()
+        onNode(hasText("Dock")).assertExists()
     }
 
     @Test

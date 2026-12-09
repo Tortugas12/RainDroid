@@ -19,6 +19,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -174,8 +176,12 @@ private fun CommandPaletteScreen(
     val results = remember(query, indexData) {
         CommandPaletteEngine.query(query, indexData)
     }
-    LaunchedEffect(results.size) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(query, results.size) {
         selectedIdx = 0
+        if (results.isNotEmpty()) {
+            listState.scrollToItem(0)
+        }
     }
 
     fun executeItem(item: CommandResultItem) {
@@ -365,9 +371,11 @@ private fun CommandPaletteScreen(
                     }
                 } else {
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 360.dp),
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         itemsIndexed(results, key = { _, item -> item.id }) { idx, item ->

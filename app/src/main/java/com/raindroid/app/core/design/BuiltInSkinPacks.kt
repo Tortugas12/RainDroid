@@ -1,5 +1,6 @@
 package com.raindroid.app.core.design
 
+import androidx.compose.runtime.Immutable
 import com.raindroid.app.widget.CommandDockTileConfig
 import com.raindroid.app.widget.GridCanvasSpec
 import com.raindroid.app.widget.GridTileSpec
@@ -8,6 +9,7 @@ import com.raindroid.app.widget.TileConfigCodec
 import com.raindroid.app.widget.WidgetModuleType
 import kotlinx.serialization.Serializable
 
+@Immutable
 @Serializable
 data class SkinPack(
     val id: String,

@@ -120,6 +120,8 @@ internal fun SelectedTileResizeOverlay(
         }
         val boxX = (rawCenterX - halfHandle).coerceIn(0f, maxX)
         val boxY = (rawCenterY - halfHandle).coerceIn(0f, maxY)
+        val visualOffsetX = rawCenterX - (boxX + halfHandle)
+        val visualOffsetY = rawCenterY - (boxY + halfHandle)
 
         UnclippedResizeHandle(
             edge = edge,
@@ -128,6 +130,9 @@ internal fun SelectedTileResizeOverlay(
             cellStepXPx = cellStepXPx,
             cellStepYPx = cellStepYPx,
             accent = accent,
+            visualOffsetXDp = visualOffsetX,
+            visualOffsetYDp = visualOffsetY,
+            halfHandleDp = halfHandle,
             modifier = Modifier
                 .offset(x = boxX.dp, y = boxY.dp)
                 .size(handleSizeDp.dp)
@@ -147,6 +152,9 @@ private fun UnclippedResizeHandle(
     cellStepXPx: Float,
     cellStepYPx: Float,
     accent: Color,
+    visualOffsetXDp: Float,
+    visualOffsetYDp: Float,
+    halfHandleDp: Float,
     modifier: Modifier,
     onManipulationActiveChanged: (Boolean) -> Unit,
     onGhostChanged: (DragGhostState?) -> Unit,
@@ -200,19 +208,24 @@ private fun UnclippedResizeHandle(
         contentAlignment = Alignment.Center,
     ) {
         val pillShape = if (edge == ResizeEdge.BOTTOM_RIGHT) CircleShape else RoundedCornerShape(4.dp)
-        val dotW = when (edge) {
-            ResizeEdge.TOP, ResizeEdge.BOTTOM -> 22.dp
-            ResizeEdge.BOTTOM_RIGHT -> 14.dp
-            else -> 7.dp
+        val dotWFloat = when (edge) {
+            ResizeEdge.TOP, ResizeEdge.BOTTOM -> 22f
+            ResizeEdge.BOTTOM_RIGHT -> 14f
+            else -> 7f
         }
-        val dotH = when (edge) {
-            ResizeEdge.LEFT, ResizeEdge.RIGHT -> 22.dp
-            ResizeEdge.BOTTOM_RIGHT -> 14.dp
-            else -> 7.dp
+        val dotHFloat = when (edge) {
+            ResizeEdge.LEFT, ResizeEdge.RIGHT -> 22f
+            ResizeEdge.BOTTOM_RIGHT -> 14f
+            else -> 7f
         }
+        val maxVisualShiftX = (halfHandleDp - dotWFloat / 2f).coerceAtLeast(0f)
+        val maxVisualShiftY = (halfHandleDp - dotHFloat / 2f).coerceAtLeast(0f)
+        val clampedVisualX = visualOffsetXDp.coerceIn(-maxVisualShiftX, maxVisualShiftX)
+        val clampedVisualY = visualOffsetYDp.coerceIn(-maxVisualShiftY, maxVisualShiftY)
         Box(
             modifier = Modifier
-                .size(width = dotW, height = dotH)
+                .offset(x = clampedVisualX.dp, y = clampedVisualY.dp)
+                .size(width = dotWFloat.dp, height = dotHFloat.dp)
                 .clip(pillShape)
                 .background(accent)
                 .border(1.5.dp, Color.White, pillShape),

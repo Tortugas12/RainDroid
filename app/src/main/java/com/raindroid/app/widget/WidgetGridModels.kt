@@ -1,5 +1,6 @@
 package com.raindroid.app.widget
 
+import androidx.compose.runtime.Immutable
 import com.raindroid.app.core.design.CardStyleOverride
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -111,6 +112,7 @@ data class PinnedDockApp(
     val label: String,
 )
 
+@Immutable
 @Serializable
 data class CommandDockTileConfig(
     val showSearchPill: Boolean = true,
@@ -176,6 +178,7 @@ object TileConfigCodec {
     fun encodeCommandDock(cfg: CommandDockTileConfig): String = json.encodeToString(cfg)
 }
 
+@Immutable
 @Serializable
 data class GridTileSpec(
     val id: String,
@@ -215,6 +218,7 @@ data class GridTileSpec(
     }
 }
 
+@Immutable
 @Serializable
 data class GridCanvasSpec(
     val columnsPhone: Int = 4,

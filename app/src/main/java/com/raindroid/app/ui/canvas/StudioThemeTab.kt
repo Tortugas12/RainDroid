@@ -117,7 +117,19 @@ fun StudioThemeTab(
                 FilterChip(
                     selected = activeCardSurface == surface,
                     onClick = {
-                        onUpdateConfig(config.copy(themeTokens = tokens.copy(defaultCardSurfaceStyle = surface)))
+                        val restoredAlpha = when (surface) {
+                            SurfaceStyle.SOLID_CARD -> tokens.surfaceAlpha.coerceAtLeast(0.92f)
+                            SurfaceStyle.FROSTED_GLASS -> tokens.surfaceAlpha.coerceAtLeast(0.68f)
+                            else -> tokens.surfaceAlpha
+                        }
+                        onUpdateConfig(
+                            config.copy(
+                                themeTokens = tokens.copy(
+                                    defaultCardSurfaceStyle = surface,
+                                    surfaceAlpha = restoredAlpha,
+                                ),
+                            ),
+                        )
                     },
                     label = { Text(text = surface.displayName) },
                 )
@@ -129,7 +141,19 @@ fun StudioThemeTab(
             SurfaceStyle.glanceSupported.forEach { surface ->
                 FilterChip(
                     selected = config.containerSurfaceStyle.normalizedForGlance() == surface,
-                    onClick = { onUpdateConfig(config.copy(containerSurfaceStyle = surface)) },
+                    onClick = {
+                        val restoredAlpha = when (surface) {
+                            SurfaceStyle.SOLID_CARD -> tokens.surfaceAlpha.coerceAtLeast(0.92f)
+                            SurfaceStyle.FROSTED_GLASS -> tokens.surfaceAlpha.coerceAtLeast(0.68f)
+                            else -> tokens.surfaceAlpha
+                        }
+                        onUpdateConfig(
+                            config.copy(
+                                containerSurfaceStyle = surface,
+                                themeTokens = tokens.copy(surfaceAlpha = restoredAlpha),
+                            ),
+                        )
+                    },
                     label = { Text(text = surface.displayName) },
                 )
             }

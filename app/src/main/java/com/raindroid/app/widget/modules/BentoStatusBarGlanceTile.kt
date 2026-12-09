@@ -14,6 +14,7 @@ import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
+import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxWidth
@@ -24,6 +25,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.raindroid.app.core.design.ColorMath
+import com.raindroid.app.core.design.FontFamilyChoice
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.data.repo.DeviceTelemetrySnapshot
@@ -55,13 +57,16 @@ fun BentoStatusBarGlanceTile(
     val now = LocalDateTime.now()
     val timeText = now.format(DateTimeFormatter.ofPattern(if (use24Hour) "HH:mm" else "h:mm a", locale))
     val dateText = now.format(DateTimeFormatter.ofPattern("EEE, MMM d", locale))
-    val timeSp = metrics.scaledSp(21f, 16f, 30f, appearance.textScale.multiplier)
-    val dateSp = metrics.scaledSp(11.5f, 9.5f, 15f, appearance.textScale.multiplier)
-    val pillIconDp = metrics.scaledDp(13.5f, 11.5f, 18f).dp
-    val pillTextSp = metrics.scaledSp(11f, 9.5f, 14f, appearance.textScale.multiplier)
-    val pillHorizPad = metrics.scaledDp(8f, 6f, 12f).dp
-    val pillVertPad = metrics.scaledDp(5f, 3.5f, 8f).dp
+    val isMono = appearance.fontFamily == FontFamilyChoice.MONO
+    val timeMaxSp = if (isMono) 19f else 22f
+    val timeSp = metrics.scaledSp(19f, 15f, timeMaxSp, appearance.textScale.multiplier)
+    val dateSp = metrics.scaledSp(11f, 9.5f, 13f, appearance.textScale.multiplier)
+    val pillIconDp = metrics.scaledDp(13f, 11f, 16f).dp
+    val pillTextSp = metrics.scaledSp(10.5f, 9.5f, 12.5f, appearance.textScale.multiplier)
+    val pillHorizPad = metrics.scaledDp(7f, 5.5f, 10f).dp
+    val pillVertPad = metrics.scaledDp(4.5f, 3.5f, 7f).dp
     val pillBg = Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.11f))
+    val stackDateBelow = metrics.innerHeightDp >= 52f && metrics.innerWidthDp < 360f
 
     RainGlanceTileContainer(
         appearance = appearance,
@@ -73,24 +78,23 @@ fun BentoStatusBarGlanceTile(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = GlanceModifier
-                    .defaultWeight()
-                    .clickable(WidgetDirectIntents.openCardDetail(appContext, WidgetModuleType.CLOCK, appWidgetId, tileId)),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = timeText,
-                    maxLines = 1,
-                    style = TextStyle(
-                        color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                        fontSize = timeSp.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                    ),
-                )
-                if (metrics.innerWidthDp >= 240f) {
-                    Spacer(modifier = GlanceModifier.width(8.dp))
+            if (stackDateBelow) {
+                Column(
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .clickable(WidgetDirectIntents.openCardDetail(appContext, WidgetModuleType.CLOCK, appWidgetId, tileId)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = timeText,
+                        maxLines = 1,
+                        style = TextStyle(
+                            color = appearance.onSurfaceArgb.toGlanceColorProvider(),
+                            fontSize = timeSp.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                        ),
+                    )
                     Text(
                         text = dateText,
                         maxLines = 1,
@@ -101,6 +105,37 @@ fun BentoStatusBarGlanceTile(
                             fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                         ),
                     )
+                }
+            } else {
+                Row(
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .clickable(WidgetDirectIntents.openCardDetail(appContext, WidgetModuleType.CLOCK, appWidgetId, tileId)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = timeText,
+                        maxLines = 1,
+                        style = TextStyle(
+                            color = appearance.onSurfaceArgb.toGlanceColorProvider(),
+                            fontSize = timeSp.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                        ),
+                    )
+                    if (metrics.innerWidthDp >= 290f) {
+                        Spacer(modifier = GlanceModifier.width(8.dp))
+                        Text(
+                            text = dateText,
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = appearance.mutedTextArgb.toGlanceColorProvider(),
+                                fontSize = dateSp.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                            ),
+                        )
+                    }
                 }
             }
 

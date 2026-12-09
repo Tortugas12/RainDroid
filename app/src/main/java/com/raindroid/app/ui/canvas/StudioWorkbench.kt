@@ -221,7 +221,7 @@ fun DashboardStudioScreen(
                 }
             } else {
                 Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    canvasPane(Modifier.weight(0.46f).fillMaxWidth()); HorizontalDivider(); workbenchPane(Modifier.weight(0.54f).fillMaxWidth())
+                    canvasPane(Modifier.weight(0.52f).fillMaxWidth()); HorizontalDivider(); workbenchPane(Modifier.weight(0.48f).fillMaxWidth())
                 }
             }
         }

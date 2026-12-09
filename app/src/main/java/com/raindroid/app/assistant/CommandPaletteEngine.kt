@@ -1,8 +1,10 @@
 package com.raindroid.app.assistant
 
+import androidx.compose.runtime.Immutable
 import kotlin.math.abs
 import kotlin.math.pow
 
+@Immutable
 sealed interface CommandResultItem {
     val id: String
     val title: String
@@ -68,6 +70,7 @@ sealed interface CommandResultItem {
     ) : CommandResultItem
 }
 
+@Immutable
 data class PaletteIndexData(
     val apps: List<Pair<String, String>> = emptyList(), // packageName -> label
     val folders: List<Pair<String, String>> = emptyList(), // folderId -> name

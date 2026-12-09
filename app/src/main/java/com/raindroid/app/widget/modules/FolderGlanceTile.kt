@@ -133,7 +133,7 @@ fun FolderGlanceTile(
     val isInlineCompact = folder.presentationMode == FolderPresentationMode.INLINE_EXPANSION &&
         dockConfig.cardStyle == QuickDockCardStyle.COMPACT_BUTTON
     val isExpanded = isInlineCompact && expandedFolderId == folder.folderId
-    val folderTint = ColorMath.parseHex(folder.tintHex, appearance.accentArgb)
+    val folderTint = appearance.accentArgb
 
     val popupAction = WidgetDirectIntents.openSmartFolder(
         appContext = appContext,
@@ -280,7 +280,7 @@ fun FolderGlanceTile(
     val totalCapacity = (availableCols * rowCount).coerceAtMost(maxSlotsCap)
     val visibleApps = launchableItems.take(totalCapacity)
     val effectiveCols = minOf(availableCols, visibleApps.size.coerceAtLeast(1))
-    val finalTileSizeDp = if (effectiveCols != singleRowVisibleCount) {
+    val rawFinalTileSizeDp = if (effectiveCols != singleRowVisibleCount) {
         metrics.fitDockTileSizeDp(
             slotCount = effectiveCols,
             showLabels = showLabels,
@@ -289,6 +289,12 @@ fun FolderGlanceTile(
     } else {
         tileSizeDp
     }
+    val shelfVertPadDp = if (metrics.isUltraCompactHeight) 4f else 7f
+    val topChromeDp = if (metrics.isUltraCompactHeight) 0f else 7f
+    val labelReserveDp = if (showLabels) 16f else 0f
+    val maxHeightPerRowDp = ((metrics.innerHeightDp - topChromeDp - (rowCount - 1) * 6f) / rowCount - shelfVertPadDp * 2f - labelReserveDp)
+        .coerceAtLeast(30f)
+    val finalTileSizeDp = minOf(rawFinalTileSizeDp, maxHeightPerRowDp).coerceAtLeast(30f)
     val appIconSize = (finalTileSizeDp * 0.74f).dp
     val fallbackIconSize = (finalTileSizeDp * 0.52f).dp
     val tileCorner = (finalTileSizeDp * 0.28f).coerceIn(12f, 18f).dp
@@ -394,7 +400,7 @@ fun FolderGlanceTile(
                             .cornerRadius(14.dp)
                             .background(Color(ColorMath.withAlpha(folderTint, 0.22f)))
                             .clickable(popupAction)
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -402,25 +408,25 @@ fun FolderGlanceTile(
                             provider = ImageProvider(RainDroidIcons.byKey(folder.iconName)),
                             contentDescription = null,
                             colorFilter = ColorFilter.tint(folderTint.toGlanceColorProvider()),
-                            modifier = GlanceModifier.size(metrics.scaledDp(16f, 13f, 20f).dp),
+                            modifier = GlanceModifier.size(metrics.scaledDp(13f, 11f, 17f).dp),
                         )
                         Text(
                             text = "+${extraCount.coerceAtLeast(1)}",
                             maxLines = 1,
                             style = TextStyle(
                                 color = folderTint.toGlanceColorProvider(),
-                                fontSize = metrics.scaledSp(13f, 11f, 15f).sp,
+                                fontSize = metrics.scaledSp(11.5f, 10f, 14f).sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                             ),
                         )
-                        if (!metrics.isUltraCompactHeight) {
+                        if (!metrics.isUltraCompactHeight && pillHeightDp >= 46f) {
                             Text(
                                 text = "Dock",
                                 maxLines = 1,
                                 style = TextStyle(
                                     color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                                    fontSize = 9.5.sp,
+                                    fontSize = 8.5.sp,
                                     fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                                 ),
                             )

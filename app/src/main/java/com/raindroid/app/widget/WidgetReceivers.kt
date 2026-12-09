@@ -6,7 +6,6 @@ import android.os.Bundle
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import com.raindroid.app.RainDroidApplication
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -42,23 +41,19 @@ abstract class BaseRainDroidWidgetReceiver(
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
+        // Let GlanceAppWidgetReceiver exclusively own BroadcastReceiver.goAsync()
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
         val app = context.applicationContext as? RainDroidApplication
         if (app != null && appWidgetIds.isNotEmpty()) {
-            val pendingResult = goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    appWidgetIds.forEach { id ->
-                        val applied = PinWidgetConfirmedReceiver.tryApplyPendingPinDesign(app, id)
-                        if (applied != null) {
-                            app.container.widgetSyncCoordinator.requestImmediateWidgetRefresh(id, "pin_fallback_on_update")
-                        }
+            app.appScope.launch(Dispatchers.IO) {
+                appWidgetIds.forEach { id ->
+                    val applied = PinWidgetConfirmedReceiver.tryApplyPendingPinDesign(app, id)
+                    if (applied != null) {
+                        app.container.widgetSyncCoordinator.requestImmediateWidgetRefresh(id, "pin_fallback_on_update")
                     }
-                } finally {
-                    pendingResult.finish()
                 }
             }
         }
-        super.onUpdate(context, appWidgetManager, appWidgetIds)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -67,22 +62,18 @@ abstract class BaseRainDroidWidgetReceiver(
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
+        // Let GlanceAppWidgetReceiver exclusively own BroadcastReceiver.goAsync()
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
         val app = context.applicationContext as? RainDroidApplication ?: return
-        val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.Default).launch {
-            try {
-                app.container.widgetSyncCoordinator.refreshWidgetNow(appWidgetId, "widget_resized")
-            } finally {
-                pendingResult.finish()
-            }
+        app.appScope.launch(Dispatchers.Default) {
+            app.container.widgetSyncCoordinator.refreshWidgetNow(appWidgetId, "widget_resized")
         }
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
         val app = context.applicationContext as? RainDroidApplication ?: return
-        CoroutineScope(Dispatchers.IO).launch {
+        app.appScope.launch(Dispatchers.IO) {
             appWidgetIds.forEach { id ->
                 if (id != WidgetConfigRepository.DASHBOARD_WIDGET_ID) {
                     app.container.widgetConfigRepository.deleteConfig(id)

@@ -509,6 +509,78 @@ open class RainDroidGlanceWidget(
                 extra
             }
 
+            val liveAccentArgb = remember(liveConfig.themeTokens.accentHex) {
+                ColorMath.parseHex(liveConfig.themeTokens.accentHex, 0xFF38BDF8.toInt())
+            }
+            val liveSecondaryAccentArgb = remember(liveConfig.themeTokens.secondaryAccentHex) {
+                ColorMath.parseHex(liveConfig.themeTokens.secondaryAccentHex, 0xFF6366F1.toInt())
+            }
+            val liveTextArgb = remember(liveConfig.themeTokens.onSurfaceHex) {
+                ColorMath.parseHex(liveConfig.themeTokens.onSurfaceHex, 0xFFF8FAFC.toInt())
+            }
+            val liveNeedsCircularGauges = remember(liveConfig) {
+                liveConfig.canvasSpec.tiles.any { tile ->
+                    tile.moduleType == WidgetModuleType.TELEMETRY &&
+                        (tile.styleOverride?.meterStyle ?: liveConfig.themeTokens.meterStyle) == MeterStyle.CIRCULAR_GAUGE
+                }
+            }
+            val liveGauges = remember(
+                syncRev,
+                liveNeedsCircularGauges,
+                liveTelemetry,
+                liveAccentArgb,
+                liveSecondaryAccentArgb,
+                liveTextArgb,
+            ) {
+                if (liveNeedsCircularGauges) {
+                    WidgetBitmapMemory.hoistTelemetryGauges(
+                        telemetry = liveTelemetry,
+                        accentArgb = liveAccentArgb,
+                        secondaryAccentArgb = liveSecondaryAccentArgb,
+                        textArgb = liveTextArgb,
+                    )
+                } else {
+                    null
+                }
+            }
+            val liveNeedsBatteryDetail = remember(liveConfig) {
+                liveConfig.canvasSpec.tiles.any { it.moduleType == WidgetModuleType.BATTERY_DETAIL }
+            }
+            val liveBatteryDetailRing = remember(
+                syncRev,
+                liveNeedsBatteryDetail,
+                liveTelemetry.batteryPercent,
+                liveTelemetry.isCharging,
+                liveAccentArgb,
+                liveTextArgb,
+            ) {
+                if (liveNeedsBatteryDetail) {
+                    WidgetBitmapMemory.renderCircularArcGaugeBitmap(
+                        percent = liveTelemetry.batteryPercent,
+                        label = if (liveTelemetry.isCharging) "CHG" else "BAT",
+                        accentArgb = liveAccentArgb,
+                        textArgb = liveTextArgb,
+                        sizePx = 120,
+                    )
+                } else {
+                    null
+                }
+            }
+            val liveNeedsAnalogClock = remember(liveConfig) {
+                liveConfig.canvasSpec.tiles.any { it.moduleType == WidgetModuleType.ANALOG_CLOCK }
+            }
+            val liveAnalogDial = remember(syncRev, liveNeedsAnalogClock, liveAccentArgb, liveTextArgb) {
+                if (liveNeedsAnalogClock) {
+                    WidgetBitmapMemory.renderAnalogClockBitmap(
+                        now = LocalDateTime.now(),
+                        accentArgb = liveAccentArgb,
+                        textArgb = liveTextArgb,
+                    )
+                } else {
+                    null
+                }
+            }
+
             val liveSnapshot = baseSnapshot.copy(
                 config = liveConfig,
                 preferences = livePrefs,
@@ -531,6 +603,11 @@ open class RainDroidGlanceWidget(
                 bitmaps = baseHoisted.copy(
                     albumArt = liveArtwork,
                     blurredAlbumBackdrop = liveBlurred,
+                    batteryGauge = liveGauges?.first,
+                    ramGauge = liveGauges?.second,
+                    storageGauge = liveGauges?.third,
+                    batteryDetailRing = liveBatteryDetailRing,
+                    analogClockDial = liveAnalogDial,
                     appIcons = liveAppIcons,
                 ),
                 syncRevision = syncRev,
@@ -662,11 +739,12 @@ fun RainDroidWidgetBody(
                 }
             } else {
                 proportionalGrid.bands.forEachIndexed { bandIdx, band ->
-                    if (bandIdx > 0) Spacer(modifier = GlanceModifier.height(proportionalGrid.gapDp.dp))
+                    val topGap = if (bandIdx > 0) proportionalGrid.gapDp else 0f
                     Row(
                         modifier = GlanceModifier
                             .fillMaxWidth()
-                            .height(band.bandHeightDp.dp),
+                            .height((band.bandHeightDp + topGap).dp)
+                            .padding(top = topGap.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
                         band.columns.forEachIndexed { colIdx, colStack ->

@@ -1,5 +1,6 @@
 package com.raindroid.app.widget
 
+import androidx.compose.runtime.Immutable
 import com.raindroid.app.core.design.BuiltInSkinPacks
 import com.raindroid.app.core.design.CardStyleOverride
 import com.raindroid.app.core.design.SkinPack
@@ -19,6 +20,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
 
+@Immutable
 data class DecodedWidgetConfig(
     val appWidgetId: Int,
     val displayName: String,

@@ -1,8 +1,11 @@
 package com.raindroid.app.widget
 
+import androidx.compose.runtime.Immutable
+
 /**
  * Exact 2D dp rectangle for a tile or empty grid cell in Compose Canvas or Glance.
  */
+@Immutable
 data class GridRectDp(
     val col: Int,
     val row: Int,
@@ -14,11 +17,13 @@ data class GridRectDp(
     val heightDp: Float,
 )
 
+@Immutable
 data class PositionedTileGeometry(
     val tile: GridTileSpec,
     val rect: GridRectDp,
 )
 
+@Immutable
 data class ComposeGridLayoutResult(
     val columns: Int,
     val totalRows: Int,
@@ -30,6 +35,7 @@ data class ComposeGridLayoutResult(
     val emptyCells: List<GridRectDp>,
 )
 
+@Immutable
 data class GlanceBandSlot(
     val tile: GridTileSpec,
     val widthDp: Float,
@@ -42,6 +48,7 @@ data class GlanceBandSlot(
  * For stacked sub-columns inside a tall band (e.g., a 2-row tall card next to two 1-row stacked cards),
  * columns are grouped cleanly so side-by-side heights match to the pixel.
  */
+@Immutable
 data class GlanceColumnStack(
     val colStart: Int,
     val colSpan: Int,
@@ -49,6 +56,7 @@ data class GlanceColumnStack(
     val slots: List<GlanceBandSlot>,
 )
 
+@Immutable
 data class GlanceRowBand(
     val startRow: Int,
     val rowSpan: Int,
@@ -56,6 +64,7 @@ data class GlanceRowBand(
     val columns: List<GlanceColumnStack>,
 )
 
+@Immutable
 data class GlanceGridLayoutResult(
     val columns: Int,
     val totalRows: Int,

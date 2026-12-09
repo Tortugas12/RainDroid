@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -108,6 +109,7 @@ enum class SimulatedWallpaper(
     AMOLED_VOID("AMOLED Void", Color(0xFF000000), Color(0xFF05070B), Color(0xFF000000)),
 }
 
+@Immutable
 data class CanvasLivePreviewData(
     val preferences: AppPreferencesSnapshot,
     val weather: WeatherSnapshot?,
@@ -120,6 +122,7 @@ data class CanvasLivePreviewData(
     val folderItems: List<DeckFolderItemEntity> = emptyList(),
 )
 
+@Immutable
 internal data class DragGhostState(
     val tileId: String,
     val col: Int,
@@ -203,7 +206,7 @@ fun InteractiveGridCanvas(
                     spec = config.canvasSpec,
                     availableWidthDp = maxWidth.value,
                     isDesktop = isDesktopGrid,
-                    cellHeightDp = 88f,
+                    cellHeightDp = 76f,
                     gapDp = 8f,
                 )
             }
@@ -545,28 +548,122 @@ private fun LiveTilePreviewContent(
                 val now = LocalDateTime.now()
                 val fmt = if (liveData.preferences.use24HourClock) "HH:mm" else "h:mm a"
                 val timeStr = now.format(DateTimeFormatter.ofPattern(fmt, locale))
-                val tempStr = liveData.weather?.currentTempFormatted(liveData.preferences.weatherUseCelsius) ?: "51°F"
+                val dateStr = now.format(DateTimeFormatter.ofPattern("EEE, MMM d", locale))
+                val tempStr = liveData.weather?.currentTempFormatted(liveData.preferences.weatherUseCelsius)
                 val batStr = "${liveData.telemetry.batteryPercent}%"
-                val notifStr = "🔔 ${liveData.notifications.size.coerceAtLeast(4)}"
+                val notifCount = liveData.notifications.size
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    listOf(timeStr, tempStr, batStr, notifStr).forEach { chip ->
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = timeStr,
+                            color = onSurface,
+                            fontFamily = family,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (16f * scale).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = dateStr,
+                            color = muted,
+                            fontFamily = family,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = (9.5f * scale).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (tempStr != null) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = onSurface.copy(alpha = 0.12f),
+                            color = onSurface.copy(alpha = 0.11f),
                         ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        RainDroidIcons.forWmoWeatherCode(
+                                            liveData.weather.weatherCode,
+                                            liveData.weather.isDay,
+                                        ),
+                                    ),
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    text = tempStr,
+                                    color = onSurface,
+                                    fontFamily = family,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = (9.5f * scale).sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = onSurface.copy(alpha = 0.11f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(RainDroidIcons.Battery),
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(11.dp),
+                            )
                             Text(
-                                text = chip,
+                                text = batStr,
                                 color = onSurface,
                                 fontFamily = family,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = (10f * scale).sp,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = (9.5f * scale).sp,
                                 maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                             )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = onSurface.copy(alpha = 0.11f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(RainDroidIcons.Notifications),
+                                contentDescription = null,
+                                tint = onSurface,
+                                modifier = Modifier.size(11.dp),
+                            )
+                            if (notifCount > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = accent,
+                                ) {
+                                    Text(
+                                        text = "$notifCount",
+                                        color = Color(0xFF0F172A),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 8.5.sp,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -629,7 +726,7 @@ private fun LiveTilePreviewContent(
                         )
                     }
                 }
-                if (weatherCfg.showForecast && tile.rowSpan >= 1 && w != null && w.daily.isNotEmpty()) {
+                if (weatherCfg.showForecast && slotHeightDp >= 116f && w != null && w.daily.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -995,7 +1092,7 @@ private fun LiveTilePreviewContent(
                 val dockCfg = TileConfigCodec.decodeQuickDock(tile.customConfigJson)
                 val folder = tile.folderId?.let { id -> liveData.folders.firstOrNull { it.folderId == id } }
                     ?: liveData.folders.firstOrNull()
-                val folderTint = Color(ColorMath.parseHex(folder?.tintHex ?: "#38BDF8"))
+                val folderTint = accent
                 val folderItems = if (folder != null) {
                     liveData.folderItems.filter { it.folderId == folder.folderId }
                 } else {

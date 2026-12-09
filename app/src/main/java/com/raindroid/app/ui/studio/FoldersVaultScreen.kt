@@ -224,31 +224,61 @@ fun FoldersVaultScreen(
     ) {
         // Top-level root header — NO Back button (Screen Parity Matrix)
         item(span = { GridItemSpan(columns) }) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column {
-                    Text(text = "Folders & Vault", style = MaterialTheme.typography.headlineSmall)
-                    Text(
-                        text = "Smart Folders, hidden interactive widgets, pinned checklists & shortcuts",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { createNoteOpen = true }) {
-                        Text(text = "New Note")
-                    }
-                    Button(onClick = { createFolderOpen = true }) {
-                        Icon(
-                            painter = painterResource(RainDroidIcons.Add),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+            if (isWideScreen) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = "Folders & Vault", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            text = "Smart Folders, hidden interactive widgets, pinned checklists & shortcuts",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = "New Folder")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { createNoteOpen = true }) {
+                            Text(text = "New Note", maxLines = 1, softWrap = false)
+                        }
+                        Button(onClick = { createFolderOpen = true }) {
+                            Icon(
+                                painter = painterResource(RainDroidIcons.Add),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(text = "New Folder", maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(text = "Folders & Vault", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            text = "Smart Folders, hidden interactive widgets, pinned checklists & shortcuts",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { createNoteOpen = true }) {
+                            Text(text = "New Note", maxLines = 1, softWrap = false)
+                        }
+                        Button(onClick = { createFolderOpen = true }) {
+                            Icon(
+                                painter = painterResource(RainDroidIcons.Add),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(text = "New Folder", maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }

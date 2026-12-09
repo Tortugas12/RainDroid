@@ -230,5 +230,32 @@ class RainNotificationListenerService : NotificationListenerService() {
                 service.mainHandler.postDelayed(service.followUpSyncRunnable, FOLLOW_UP_SYNC_DELAY_MS)
             }
         }
+
+        /**
+         * Cancels a single active notification in Android's notification shade by its SBN key.
+         * Returns true if the connected listener accepted the cancel call.
+         */
+        fun cancelNotificationByKey(key: String): Boolean {
+            if (key.isBlank()) return false
+            val service = activeInstance ?: return false
+            return runCatching {
+                service.cancelNotification(key)
+                true
+            }.getOrDefault(false)
+        }
+
+        /**
+         * Cancels a batch of active notifications in Android's notification shade by their SBN keys.
+         * Returns true if the connected listener accepted the cancel call.
+         */
+        fun cancelNotificationsByKeys(keys: Collection<String>): Boolean {
+            val distinctKeys = keys.asSequence().filter { it.isNotBlank() }.distinct().toList()
+            if (distinctKeys.isEmpty()) return false
+            val service = activeInstance ?: return false
+            return runCatching {
+                service.cancelNotifications(distinctKeys.toTypedArray())
+                true
+            }.getOrDefault(false)
+        }
     }
 }

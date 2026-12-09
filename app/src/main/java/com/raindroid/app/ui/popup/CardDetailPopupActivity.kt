@@ -330,6 +330,37 @@ private fun CardDetailPopupOverlay(
         anchorY = anchorY,
         cardAppearance = cardAppearance,
         onDismiss = onDismiss,
+        headerActions = {
+            if (moduleType == WidgetModuleType.NOTIFICATIONS) {
+                val prefs by container.preferencesRepository.preferencesFlow.collectAsState(initial = AppPreferencesSnapshot())
+                val diagnostic by container.activeMediaSessionRegistry.diagnosticState.collectAsState()
+                val rawNotifs by container.notificationSummaryRepository.rawNotifications.collectAsState()
+                val clearableKeys = remember(
+                    rawNotifs,
+                    prefs.privacyModeEnabled,
+                    prefs.notificationFilterMode,
+                    prefs.notificationFilterPackages,
+                ) {
+                    NotificationFilterEngine.apply(
+                        rawItems = rawNotifs,
+                        privacyMode = prefs.privacyModeEnabled,
+                        filterMode = prefs.notificationFilterMode,
+                        filterPackages = prefs.notificationFilterPackages,
+                    ).filter { it.isClearable }.map { it.key }
+                }
+                if (diagnostic.listenerConnected && clearableKeys.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            if (container.notificationSummaryRepository.dismissNotifications(clearableKeys)) {
+                                container.widgetSyncCoordinator.requestRefresh("notif_clear_all", debounceMs = 0L)
+                            }
+                        },
+                    ) {
+                        Text(text = "Clear All")
+                    }
+                }
+            }
+        },
     ) {
         when (moduleType) {
             WidgetModuleType.CLOCK, WidgetModuleType.ANALOG_CLOCK, WidgetModuleType.FOCUS_TIMER ->
@@ -1140,103 +1171,6 @@ private fun NotesDetailPanel(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(text = "Open Vault")
-    }
-}
-
-@Composable
-private fun NotificationsDetailPanel(
-    container: AppContainer,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    val prefs by container.preferencesRepository.preferencesFlow.collectAsState(initial = AppPreferencesSnapshot())
-    val diagnostic by container.activeMediaSessionRegistry.diagnosticState.collectAsState()
-    val rawNotifications by container.notificationSummaryRepository.rawNotifications.collectAsState()
-    val notifications = remember(
-        rawNotifications,
-        prefs.privacyModeEnabled,
-        prefs.notificationFilterMode,
-        prefs.notificationFilterPackages,
-    ) {
-        NotificationFilterEngine.apply(
-            rawItems = rawNotifications,
-            privacyMode = prefs.privacyModeEnabled,
-            filterMode = prefs.notificationFilterMode,
-            filterPackages = prefs.notificationFilterPackages,
-        )
-    }
-
-    if (!diagnostic.listenerConnected) {
-        RainEmptyState(
-            iconRes = RainDroidIcons.Notifications,
-            title = "Notification Listener disconnected",
-            message = "Enable RainDroid Notification Access so active alerts appear here.",
-            primaryActionLabel = "Enable Notification Access",
-            onPrimaryAction = {
-                runCatching {
-                    context.startActivity(
-                        Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                }
-                onDismiss()
-            },
-        )
-    } else if (notifications.isEmpty()) {
-        RainEmptyState(
-            iconRes = RainDroidIcons.Notifications,
-            title = "All caught up",
-            message = "No active notifications match your filter rules.",
-        )
-    } else {
-        RainCard(surfaceStyle = SurfaceStyle.SOLID_CARD, contentPadding = 12.dp) {
-            val locale = LocalLocale.current.platformLocale
-            notifications.forEachIndexed { idx, item ->
-                if (idx > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            container.appLauncherRepository.launchApp(item.packageName)
-                            onDismiss()
-                        },
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = item.appLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = Instant.ofEpochMilli(item.postTimeEpochMs)
-                                .atZone(ZoneId.systemDefault())
-                                .format(DateTimeFormatter.ofPattern("h:mm a", locale)),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (item.preview.isNotBlank()) {
-                        Text(
-                            text = item.preview,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 

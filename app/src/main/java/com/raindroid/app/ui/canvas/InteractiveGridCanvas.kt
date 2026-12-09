@@ -2,6 +2,7 @@ package com.raindroid.app.ui.canvas
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,8 +47,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +74,7 @@ import com.raindroid.app.data.db.SmartFolderEntity
 import com.raindroid.app.data.prefs.AppPreferencesSnapshot
 import com.raindroid.app.data.repo.CalendarEventItem
 import com.raindroid.app.data.repo.DeviceTelemetrySnapshot
+import com.raindroid.app.data.repo.NotificationFilterEngine
 import com.raindroid.app.data.repo.NotificationSummaryItem
 import com.raindroid.app.data.repo.WeatherSnapshot
 import com.raindroid.app.media.MediaTrackState
@@ -83,6 +87,7 @@ import com.raindroid.app.widget.GridTileSpec
 import com.raindroid.app.widget.QuickDockCardStyle
 import com.raindroid.app.widget.TileConfigCodec
 import com.raindroid.app.widget.TileSizeClass
+import com.raindroid.app.widget.WidgetBitmapMemory
 import com.raindroid.app.widget.WidgetModuleType
 import kotlinx.serialization.json.Json
 import java.time.Instant
@@ -1091,30 +1096,110 @@ private fun LiveTilePreviewContent(
                 }
             }
             WidgetModuleType.NOTIFICATIONS -> {
-                val n = liveData.notifications.firstOrNull()
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = n?.title ?: "All caught up",
-                        color = onSurface,
-                        fontFamily = family,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = (11f * scale).sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (n != null && n.preview.isNotBlank()) {
+                val context = LocalContext.current
+                val groups = remember(liveData.notifications) {
+                    NotificationFilterEngine.groupByApp(liveData.notifications)
+                }
+                if (groups.isEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(RainDroidIcons.Notifications),
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(14.dp),
+                        )
                         Text(
-                            text = n.preview,
-                            color = muted,
+                            text = "All caught up",
+                            color = onSurface,
                             fontFamily = family,
-                            fontSize = (10f * scale).sp,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = (11f * scale).sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                } else {
+                    val maxSlots = (tile.colSpan * 2).coerceIn(2, 6)
+                    val hasOverflow = groups.size > maxSlots
+                    val visible = if (hasOverflow) groups.take((maxSlots - 1).coerceAtLeast(1)) else groups
+                    val overflowCount = (groups.size - visible.size).coerceAtLeast(0)
+                    val badgeTextColor = Color(
+                        ColorMath.ensureReadableText(0xFFFFFFFF.toInt(), appearance.accentArgb, minContrast = 4.5),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    ) {
+                        visible.forEach { group ->
+                            val iconBmp = remember(group.packageName) {
+                                WidgetBitmapMemory.renderAppIconBitmap(context, group.packageName, sizePx = 72)
+                            }
+                            Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(onSurface.copy(alpha = 0.10f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (iconBmp != null) {
+                                        Image(
+                                            bitmap = iconBmp.asImageBitmap(),
+                                            contentDescription = group.appLabel,
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(RoundedCornerShape(6.dp)),
+                                        )
+                                    } else {
+                                        Icon(
+                                            painter = painterResource(RainDroidIcons.Notifications),
+                                            contentDescription = group.appLabel,
+                                            tint = accent,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(accent)
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                ) {
+                                    Text(
+                                        text = NotificationFilterEngine.formatBadgeCount(group.count),
+                                        color = badgeTextColor,
+                                        fontFamily = family,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 8.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                        if (overflowCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(accent.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "+$overflowCount",
+                                    color = onSurface,
+                                    fontFamily = family,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
             }

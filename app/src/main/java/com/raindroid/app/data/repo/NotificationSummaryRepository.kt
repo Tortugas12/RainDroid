@@ -1,9 +1,12 @@
 package com.raindroid.app.data.repo
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.content.Context
 import android.service.notification.StatusBarNotification
 import com.raindroid.app.data.prefs.NotificationFilterMode
+import com.raindroid.app.media.RainNotificationListenerService
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,10 +19,23 @@ data class NotificationSummaryItem(
     val preview: String,
     val postTimeEpochMs: Long,
     val isRedacted: Boolean = false,
+    val isClearable: Boolean = true,
 )
 
+data class NotificationAppGroup(
+    val packageName: String,
+    val appLabel: String,
+    val items: List<NotificationSummaryItem>,
+    val latestPostTimeEpochMs: Long,
+) {
+    val count: Int get() = items.size
+    val latestItem: NotificationSummaryItem get() = items.first()
+    val clearableKeys: List<String> get() = items.filter { it.isClearable }.map { it.key }
+    val hasClearable: Boolean get() = items.any { it.isClearable }
+}
+
 /**
- * Pure filter and Privacy Mode redaction engine for notifications.
+ * Pure filter, grouping, badge formatting, and Privacy Mode redaction engine for notifications.
  */
 object NotificationFilterEngine {
     fun apply(
@@ -48,6 +64,32 @@ object NotificationFilterEngine {
             }
             .sortedByDescending { it.postTimeEpochMs }
     }
+
+    fun groupByApp(items: List<NotificationSummaryItem>): List<NotificationAppGroup> {
+        if (items.isEmpty()) return emptyList()
+        return items
+            .groupBy { it.packageName }
+            .map { (pkg, pkgItems) ->
+                val sorted = pkgItems.sortedByDescending { it.postTimeEpochMs }
+                val latest = sorted.first()
+                NotificationAppGroup(
+                    packageName = pkg,
+                    appLabel = latest.appLabel,
+                    items = sorted,
+                    latestPostTimeEpochMs = latest.postTimeEpochMs,
+                )
+            }
+            .sortedWith(
+                compareByDescending<NotificationAppGroup> { it.latestPostTimeEpochMs }
+                    .thenBy { it.packageName },
+            )
+    }
+
+    fun formatBadgeCount(count: Int): String = when {
+        count <= 0 -> "0"
+        count > 99 -> "99+"
+        else -> count.toString()
+    }
 }
 
 class NotificationSummaryRepository(
@@ -56,6 +98,7 @@ class NotificationSummaryRepository(
     private val _rawNotifications = MutableStateFlow<List<NotificationSummaryItem>>(emptyList())
     val rawNotifications: StateFlow<List<NotificationSummaryItem>> = _rawNotifications.asStateFlow()
 
+    private val contentIntents = ConcurrentHashMap<String, PendingIntent>()
     private var onUpdatedCallback: (() -> Unit)? = null
 
     fun setOnUpdatedCallback(callback: () -> Unit) {
@@ -64,6 +107,7 @@ class NotificationSummaryRepository(
 
     fun onActiveNotificationsUpdated(active: Array<StatusBarNotification>?) {
         val pm = context.packageManager
+        val activeIntents = HashMap<String, PendingIntent>()
         val parsed = active.orEmpty()
             .filter { sbn ->
                 val flags = sbn.notification.flags
@@ -80,6 +124,9 @@ class NotificationSummaryRepository(
                 }.getOrDefault(sbn.packageName)
                 val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
                 val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+                sbn.notification.contentIntent?.let { pi ->
+                    activeIntents[sbn.key] = pi
+                }
                 NotificationSummaryItem(
                     key = sbn.key,
                     packageName = sbn.packageName,
@@ -87,11 +134,14 @@ class NotificationSummaryRepository(
                     title = title.ifBlank { appLabel },
                     preview = text,
                     postTimeEpochMs = sbn.postTime,
+                    isClearable = sbn.isClearable,
                 )
             }
             .distinctBy { it.key }
             .sortedByDescending { it.postTimeEpochMs }
 
+        contentIntents.clear()
+        contentIntents.putAll(activeIntents)
         _rawNotifications.value = parsed
         onUpdatedCallback?.invoke()
     }
@@ -100,7 +150,7 @@ class NotificationSummaryRepository(
         privacyMode: Boolean,
         filterMode: NotificationFilterMode,
         filterPackages: Set<String>,
-        limit: Int = 8,
+        limit: Int = 100,
     ): List<NotificationSummaryItem> {
         return NotificationFilterEngine.apply(
             rawItems = _rawNotifications.value,
@@ -108,5 +158,73 @@ class NotificationSummaryRepository(
             filterMode = filterMode,
             filterPackages = filterPackages,
         ).take(limit)
+    }
+
+    fun groupedSnapshot(
+        privacyMode: Boolean,
+        filterMode: NotificationFilterMode,
+        filterPackages: Set<String>,
+    ): List<NotificationAppGroup> {
+        return NotificationFilterEngine.groupByApp(
+            filteredSnapshot(
+                privacyMode = privacyMode,
+                filterMode = filterMode,
+                filterPackages = filterPackages,
+                limit = 100,
+            ),
+        )
+    }
+
+    /**
+     * Fires the notification's exact PendingIntent deep-link when available, falling back to
+     * launching the source app's main activity.
+     */
+    fun launchNotification(
+        key: String,
+        packageName: String,
+        fallbackLaunch: (String) -> Boolean,
+    ): Boolean {
+        val pending = contentIntents[key]
+        if (pending != null) {
+            val sent = runCatching {
+                pending.send()
+                true
+            }.getOrDefault(false)
+            if (sent) return true
+        }
+        return fallbackLaunch(packageName)
+    }
+
+    /**
+     * Clears a single clearable notification from Android and optimistically removes it locally.
+     */
+    fun dismissNotification(key: String): Boolean {
+        val target = _rawNotifications.value.firstOrNull { it.key == key }
+        if (target != null && !target.isClearable) return false
+        val cancelled = RainNotificationListenerService.cancelNotificationByKey(key)
+        if (cancelled) {
+            contentIntents.remove(key)
+            _rawNotifications.value = _rawNotifications.value.filterNot { it.key == key }
+            onUpdatedCallback?.invoke()
+        }
+        return cancelled
+    }
+
+    /**
+     * Clears multiple clearable notifications from Android in one batch and optimistically removes them locally.
+     */
+    fun dismissNotifications(keys: Collection<String>): Boolean {
+        val current = _rawNotifications.value
+        val clearableSet = current.filter { it.isClearable }.map { it.key }.toSet()
+        val eligibleKeys = keys.filter { it in clearableSet }.distinct()
+        if (eligibleKeys.isEmpty()) return false
+        val cancelled = RainNotificationListenerService.cancelNotificationsByKeys(eligibleKeys)
+        if (cancelled) {
+            val removed = eligibleKeys.toSet()
+            removed.forEach { contentIntents.remove(it) }
+            _rawNotifications.value = current.filterNot { it.key in removed }
+            onUpdatedCallback?.invoke()
+        }
+        return cancelled
     }
 }

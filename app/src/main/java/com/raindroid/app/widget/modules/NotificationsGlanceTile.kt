@@ -1,6 +1,7 @@
 package com.raindroid.app.widget.modules
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -15,10 +16,12 @@ import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
+import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
@@ -27,6 +30,8 @@ import androidx.glance.text.TextStyle
 import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
+import com.raindroid.app.data.repo.NotificationAppGroup
+import com.raindroid.app.data.repo.NotificationFilterEngine
 import com.raindroid.app.data.repo.NotificationSummaryItem
 import com.raindroid.app.widget.TileSizeClass
 import com.raindroid.app.widget.WidgetDirectIntents
@@ -40,21 +45,19 @@ fun NotificationsGlanceTile(
     appWidgetId: Int,
     tileId: String,
     sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
+    appIcons: Map<String, Bitmap> = emptyMap(),
     appContext: Context? = null,
     modifier: GlanceModifier = GlanceModifier,
 ) {
     val metrics = sizeClass.metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
-    val showPreview = metrics.innerHeightDp >= 78f
-    val rowHeightDp = if (showPreview) metrics.scaledDp(32f, 26f, 40f) else metrics.scaledDp(19f, 16f, 25f)
-    val maxRows = metrics.maxListRows(rowHeightDp, maxCap = 8)
-    val titleSp = metrics.scaledSp(12.5f, 10.5f, 15.5f, appearance.textScale.multiplier)
-    val previewSp = metrics.scaledSp(11f, 9.5f, 13.5f, appearance.textScale.multiplier)
+    val groups = NotificationFilterEngine.groupByApp(notifications)
+    val grid = metrics.computeAutoNotificationGrid()
 
     RainGlanceTileContainer(
         appearance = appearance,
         defaultTitle = "Notifications",
         iconRes = RainDroidIcons.Notifications,
-        verticalAlignment = if (listenerConnected && notifications.isNotEmpty()) Alignment.Top else Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.clickable(
             WidgetDirectIntents.openCardDetail(
                 appContext = appContext,
@@ -73,7 +76,7 @@ fun NotificationsGlanceTile(
             return@RainGlanceTileContainer
         }
 
-        if (notifications.isEmpty()) {
+        if (groups.isEmpty()) {
             NotificationStatusRow(
                 appearance = appearance,
                 title = "All caught up",
@@ -82,31 +85,162 @@ fun NotificationsGlanceTile(
             return@RainGlanceTileContainer
         }
 
-        notifications.take(maxRows).forEachIndexed { idx, item ->
-            if (idx > 0) Spacer(modifier = GlanceModifier.height(4.dp))
-            Column(modifier = GlanceModifier.fillMaxWidth()) {
+        val capacity = grid.capacity.coerceAtLeast(1)
+        val hasOverflow = groups.size > capacity
+        val visibleGroups = if (hasOverflow) {
+            groups.take((capacity - 1).coerceAtLeast(1))
+        } else {
+            groups
+        }
+        val overflowCount = (groups.size - visibleGroups.size).coerceAtLeast(0)
+        val badgeTextArgb = ColorMath.ensureReadableText(0xFFFFFFFF.toInt(), appearance.accentArgb, minContrast = 4.5)
+
+        val slots: List<NotificationBadgeSlot> = buildList {
+            visibleGroups.forEach { add(NotificationBadgeSlot.AppGroup(it)) }
+            if (overflowCount > 0) add(NotificationBadgeSlot.Overflow(overflowCount))
+        }
+
+        Column(
+            modifier = GlanceModifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            slots.chunked(grid.cols).forEachIndexed { rowIdx, rowSlots ->
+                if (rowIdx > 0) Spacer(modifier = GlanceModifier.height(6.dp))
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    rowSlots.forEachIndexed { colIdx, slot ->
+                        if (colIdx > 0) Spacer(modifier = GlanceModifier.width(6.dp))
+                        when (slot) {
+                            is NotificationBadgeSlot.AppGroup -> NotificationAppBadgeCell(
+                                group = slot.group,
+                                iconBitmap = appIcons[slot.group.packageName],
+                                appearance = appearance,
+                                slotSizeDp = grid.slotSizeDp,
+                                iconSizeDp = grid.iconSizeDp,
+                                badgeTextSp = grid.badgeTextSp,
+                                badgeTextArgb = badgeTextArgb,
+                            )
+                            is NotificationBadgeSlot.Overflow -> NotificationOverflowCell(
+                                overflowCount = slot.hiddenAppsCount,
+                                appearance = appearance,
+                                slotSizeDp = grid.slotSizeDp,
+                                badgeTextSp = grid.badgeTextSp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private sealed interface NotificationBadgeSlot {
+    data class AppGroup(val group: NotificationAppGroup) : NotificationBadgeSlot
+    data class Overflow(val hiddenAppsCount: Int) : NotificationBadgeSlot
+}
+
+@Composable
+private fun NotificationAppBadgeCell(
+    group: NotificationAppGroup,
+    iconBitmap: Bitmap?,
+    appearance: ResolvedCardAppearance,
+    slotSizeDp: Float,
+    iconSizeDp: Float,
+    badgeTextSp: Float,
+    badgeTextArgb: Int,
+) {
+    val chipBg = Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.10f))
+    val iconBoxDp = (slotSizeDp - 4f).coerceAtLeast(28f)
+    val badgeLabel = NotificationFilterEngine.formatBadgeCount(group.count)
+
+    Box(
+        modifier = GlanceModifier.size(slotSizeDp.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = GlanceModifier
+                .size(iconBoxDp.dp)
+                .cornerRadius(12.dp)
+                .background(chipBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (iconBitmap != null) {
+                Image(
+                    provider = ImageProvider(iconBitmap),
+                    contentDescription = "${group.appLabel} (${group.count})",
+                    contentScale = ContentScale.Fit,
+                    modifier = GlanceModifier
+                        .size(iconSizeDp.dp)
+                        .cornerRadius(8.dp),
+                )
+            } else {
+                Image(
+                    provider = ImageProvider(RainDroidIcons.Notifications),
+                    contentDescription = "${group.appLabel} (${group.count})",
+                    colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
+                    modifier = GlanceModifier.size((iconSizeDp * 0.65f).dp),
+                )
+            }
+        }
+        Box(
+            modifier = GlanceModifier.size(slotSizeDp.dp),
+            contentAlignment = Alignment.TopEnd,
+        ) {
+            Box(
+                modifier = GlanceModifier
+                    .cornerRadius(9.dp)
+                    .background(Color(appearance.accentArgb))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
-                    text = item.title,
+                    text = badgeLabel,
                     maxLines = 1,
                     style = TextStyle(
-                        color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                        fontSize = titleSp.sp,
-                        fontWeight = FontWeight.Medium,
+                        color = badgeTextArgb.toGlanceColorProvider(),
+                        fontSize = badgeTextSp.sp,
+                        fontWeight = FontWeight.Bold,
                         fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                     ),
                 )
-                if (item.preview.isNotBlank() && showPreview) {
-                    Text(
-                        text = item.preview,
-                        maxLines = 1,
-                        style = TextStyle(
-                            color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                            fontSize = previewSp.sp,
-                            fontFamily = appearance.fontFamily.toGlanceFontFamily(),
-                        ),
-                    )
-                }
             }
+        }
+    }
+}
+
+@Composable
+private fun NotificationOverflowCell(
+    overflowCount: Int,
+    appearance: ResolvedCardAppearance,
+    slotSizeDp: Float,
+    badgeTextSp: Float,
+) {
+    val iconBoxDp = (slotSizeDp - 4f).coerceAtLeast(28f)
+    Box(
+        modifier = GlanceModifier.size(slotSizeDp.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = GlanceModifier
+                .size(iconBoxDp.dp)
+                .cornerRadius(12.dp)
+                .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.22f))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "+$overflowCount",
+                maxLines = 1,
+                style = TextStyle(
+                    color = appearance.onSurfaceArgb.toGlanceColorProvider(),
+                    fontSize = (badgeTextSp + 1f).sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                ),
+            )
         }
     }
 }

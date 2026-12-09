@@ -47,4 +47,30 @@ class NotificationFilterTest {
         assertTrue(result.none { it.preview.contains("5pm") || it.preview.contains("Receipt") })
         assertEquals("Game", result.first().title)
     }
+
+    @Test
+    fun groupByAppGroupsCountsAndSortsNewestFirst() {
+        val items = listOf(
+            NotificationSummaryItem("k1", "com.chat.app", "Chat", "Alex", "First", 100L),
+            NotificationSummaryItem("k2", "com.mail.app", "Mail", "Invoice", "Receipt", 250L),
+            NotificationSummaryItem("k3", "com.chat.app", "Chat", "Sam", "Newest chat", 400L),
+            NotificationSummaryItem("k4", "com.chat.app", "Chat", "Taylor", "Middle", 200L, isClearable = false),
+        )
+        val groups = NotificationFilterEngine.groupByApp(items)
+        assertEquals(listOf("com.chat.app", "com.mail.app"), groups.map { it.packageName })
+        assertEquals(3, groups.first().count)
+        assertEquals("k3", groups.first().latestItem.key)
+        assertEquals(listOf("k3", "k1"), groups.first().clearableKeys)
+        assertTrue(groups.first().hasClearable)
+        assertEquals(1, groups[1].count)
+    }
+
+    @Test
+    fun formatBadgeCountCapsAt99Plus() {
+        assertEquals("0", NotificationFilterEngine.formatBadgeCount(0))
+        assertEquals("1", NotificationFilterEngine.formatBadgeCount(1))
+        assertEquals("99", NotificationFilterEngine.formatBadgeCount(99))
+        assertEquals("99+", NotificationFilterEngine.formatBadgeCount(100))
+        assertEquals("99+", NotificationFilterEngine.formatBadgeCount(240))
+    }
 }

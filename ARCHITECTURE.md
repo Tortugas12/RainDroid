@@ -1,6 +1,6 @@
-# RainDroid Architecture & Engineering Invariants (`v2.6.0`)
+# RainDroid Architecture & Engineering Invariants (`v2.7.0`)
 
-> Living architectural specification for **RainDroid** (`com.raindroid.app`, `versionCode = 12`, `versionName = "2.6.0"`), an Android 17 (`compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 26`) single-widget Rainmeter-inspired home-screen Dashboard & instant Glance-to-Popup HUD, Media Engine, `AppWidgetHost` Smart Folder deck, Webhook automation dashboard, and Spotlight assistant.
+> Living architectural specification for **RainDroid** (`com.raindroid.app`, `versionCode = 13`, `versionName = "2.7.0"`), an Android 17 (`compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 26`) single-widget Rainmeter-inspired home-screen Dashboard & instant Glance-to-Popup HUD, Media Engine, `AppWidgetHost` Smart Folder deck, Webhook automation dashboard, and Spotlight assistant.
 
 ---
 
@@ -26,12 +26,18 @@
    - **Custom Link Icon Store (`ShortcutIconStore`)**: Custom `SHORTCUT` items support 22 built-in vector icons (`RainDroidIcons.shortcutIconChoices`), gallery image import (`PickVisualMedia`), and 1-tap website favicon fetch—cached locally as `96×96` PNGs under `filesDir/shortcut_icons/` via backward-compatible `ShortcutPayload.customIconPath: String? = null` (zero Room migration) with automatic file cleanup on edit or delete.
    - **BANNED ANTI-PATTERN — Unscaled Hardcoded Tile Dimensions** or **Child `fillMaxSize()` / `fillMaxWidth()` Overwrite** onto caller-supplied modifiers in `RainGlanceTileContainer` or `*GlanceTile`.
 
-4. **Strict 1:1 Glance-Parity Studio, Global Theme vs. Card Layout Separation & Zero-Flash Popups (`core/design/`, `ui/canvas/`, `ui/popup/`)**
+4. **Grouped App-Badge Notifications & System-Synced Swipe-to-Clear (`NotificationSummaryRepository.kt`, `RainNotificationListenerService.kt`, `NotificationsGlanceTile.kt`, `NotificationsDetailPanel.kt`)**
+   - **Full-List Grouping Before Display Capping**: `RainDroidGlanceWidget` fetches the full filtered notification stream (up to 100 items, never pre-truncated to 4) so `NotificationFilterEngine.groupByApp(...)` computes accurate per-app badge counts and `BentoStatusBarGlanceTile` reflects the true alert total.
+   - **Auto-Grid App Icon + Badge Card (`NotificationsGlanceTile`, `TileMetrics.computeAutoNotificationGrid`)**: Displays real launcher icons (`WidgetBitmapMemory.renderAppIconBitmap`) with contrast-checked corner count badges (`1`–`99+`) and a `+N` overflow badge when more apps have active alerts than fit in the tile's live dimensions, mirrored 1:1 in `InteractiveGridCanvas`.
+   - **System-Synced Grouped Popup (`NotificationsDetailPanel.kt`, `<=300` lines)**: App groups start collapsed with a 1-line latest preview (respecting Privacy Mode) and expand on tap. Tapping an individual alert fires its in-memory `PendingIntent` (`contentIntent`, pruned on every listener sync so stale intents never leak) with fallback to `launchApp(packageName)`. Swiping left or right on a clearable item or group—or tapping **Clear All** in `RainPopupShell`'s `headerActions`—cancels the exact keys in Android via `RainNotificationListenerService.cancelNotificationByKey` / `cancelNotificationsByKeys`, optimistically updates local state, and triggers an immediate widget refresh. Non-clearable (`!sbn.isClearable`) notifications have swipe disabled so alerts never vanish and snap back.
+   - **BANNED ANTI-PATTERN — Pre-Truncating Raw Notifications Before Grouping** or **Omitting `key(...)` Around `SwipeToDismissBox` Rows**.
+
+5. **Strict 1:1 Glance-Parity Studio, Global Theme vs. Card Layout Separation & Zero-Flash Popups (`core/design/`, `ui/canvas/`, `ui/popup/`)**
    - **Separated Card Layout Preferences vs. Visual Theme Overrides (`ThemeModels.kt`, `StudioCardTab.kt`, `StudioThemeTab.kt`)**: Per-card `textScale`, `meterStyle`, `horizontalAlignment`, and `customTitle` are layout preferences—editable directly in `StudioCardTab` without activating `"Custom Look for This Card"` and preserved by `CardStyleOverride.clearedVisualOverrides()` across global theme switches. Global **"Card Outlines (1dp Border)"** in `StudioThemeTab` toggles outlines across all cards cleanly.
-   - **1:1 Live-Preview Parity (`InteractiveGridCanvas.kt`)**: Studio renders over a soft wallpaper-style gradient backdrop with specular gradient borders and 1:1 card layouts for Telemetry, Notes, Notifications, Media, and auto-grid Quick Dock.
+   - **1:1 Live-Preview Parity (`InteractiveGridCanvas.kt`)**: Studio renders over a soft wallpaper-style gradient backdrop with specular gradient borders and 1:1 card layouts for Telemetry, Notes, grouped Notifications, Media, and auto-grid Quick Dock.
    - **Card-Matched Zero-Flash Popups (`RainPopupShell`)**: All 4 popups mirror the tapped card's `ResolvedCardAppearance` with a 90% surface opacity readability floor and 120ms scale+fade pop-in. `DeckPopupActivity` renders real launcher icons and custom shortcut PNG/vector icons.
    - **Unclipped 4-Edge + Corner Resize Overlay (`CanvasResizeOverlay.kt`, `WidgetGridModels.kt`)**: `44.dp` unclipped hit targets with downward-only collision push and 1-tap size presets.
 
-5. **Versioning & Repo Hygiene (`app/build.gradle.kts`)**
-   - **Mandatory Version Increment Rule**: Every user-installable revision increments `versionCode` (currently `12`) and `versionName` (`"2.6.0"`) in `app/build.gradle.kts`.
-   - Build outputs (`*.apk`) and `*_modifications_rev_*.md` are gitignored; `gradle/gradle-daemon-jvm.properties` pins `toolchainVersion=21`; `warningsAsErrors = true` is enforced on `lintDebug`.
+6. **Versioning & Repo Hygiene (`app/build.gradle.kts`)**
+   - **Mandatory Version Increment Rule**: Every user-installable revision increments `versionCode` (currently `13`) and `versionName` (`"2.7.0"`) in `app/build.gradle.kts`.
+   - Build outputs (`*.apk`), `*_modifications_rev_*.md`, `*-bundle.zip`, and `*.bundle` are gitignored; `gradle/gradle-daemon-jvm.properties` pins `toolchainVersion=21`; `warningsAsErrors = true` is enforced on `lintDebug`.

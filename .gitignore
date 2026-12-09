@@ -33,3 +33,5 @@ Thumbs.db
 *plan.md
 *_modifications_rev_*.md
 *.rainskin.json
+*-bundle.zip
+*.bundle

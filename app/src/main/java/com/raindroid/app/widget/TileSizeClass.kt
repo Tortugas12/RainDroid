@@ -164,6 +164,28 @@ data class TileMetrics(
             pillWidthDp = pillWidthDp,
         )
     }
+
+    fun computeAutoNotificationGrid(): AutoNotificationGrid {
+        val gap = 6f
+        val availW = innerWidthDp.coerceAtLeast(36f)
+        val availH = innerHeightDp.coerceAtLeast(32f)
+
+        val maxCols = ((availW + gap) / (36f + gap)).toInt().coerceIn(1, 6)
+        val maxRows = ((availH + gap) / (36f + gap)).toInt().coerceIn(1, 4)
+
+        val cellW = (availW - gap * (maxCols - 1)) / maxCols.toFloat()
+        val cellH = (availH - gap * (maxRows - 1)) / maxRows.toFloat()
+        val slotSize = minOf(cellW, cellH).coerceIn(32f, 56f)
+        val iconSize = (slotSize * 0.72f).coerceIn(24f, 40f)
+        val badgeTextSp = (slotSize * 0.22f).coerceIn(8.5f, 11.5f)
+        return AutoNotificationGrid(
+            cols = maxCols,
+            rows = maxRows,
+            slotSizeDp = slotSize,
+            iconSizeDp = iconSize,
+            badgeTextSp = badgeTextSp,
+        )
+    }
 }
 
 data class AutoDockGrid(
@@ -171,6 +193,16 @@ data class AutoDockGrid(
     val rows: Int,
     val tileSizeDp: Float,
     val pillWidthDp: Float,
+) {
+    val capacity: Int get() = cols * rows
+}
+
+data class AutoNotificationGrid(
+    val cols: Int,
+    val rows: Int,
+    val slotSizeDp: Float,
+    val iconSizeDp: Float,
+    val badgeTextSp: Float,
 ) {
     val capacity: Int get() = cols * rows
 }

@@ -172,7 +172,7 @@ open class RainDroidGlanceWidget(
             privacyMode = prefs.privacyModeEnabled,
             filterMode = prefs.notificationFilterMode,
             filterPackages = prefs.notificationFilterPackages,
-            limit = 4,
+            limit = 100,
         )
         val notes = container.notesRepository.getAll()
             .filter { it.isPinned }
@@ -295,8 +295,15 @@ open class RainDroidGlanceWidget(
             null
         }
 
+        val hasNotificationsTile = config.canvasSpec.tiles.any { it.moduleType == WidgetModuleType.NOTIFICATIONS }
+        if (hasNotificationsTile) {
+            notifications.asSequence().map { it.packageName }.distinct().take(12).forEach { pkg ->
+                if (pkg.isNotBlank()) packagesToLoadIcons += pkg
+            }
+        }
+
         val appIcons = LinkedHashMap<String, Bitmap>()
-        packagesToLoadIcons.take(16).forEach { pkg ->
+        packagesToLoadIcons.take(24).forEach { pkg ->
             WidgetBitmapMemory.renderAppIconBitmap(context, pkg, sizePx = 96)?.let { bmp ->
                 appIcons[pkg] = bmp
             }
@@ -482,7 +489,7 @@ open class RainDroidGlanceWidget(
                     privacyMode = livePrefs.privacyModeEnabled,
                     filterMode = livePrefs.notificationFilterMode,
                     filterPackages = livePrefs.notificationFilterPackages,
-                    limit = 4,
+                    limit = 100,
                 )
             }
 
@@ -498,7 +505,7 @@ open class RainDroidGlanceWidget(
             val liveBlurred = remember(syncRev, liveArtwork, liveNeedsBlurred) {
                 if (liveNeedsBlurred) WidgetBitmapMemory.renderSoftArtworkBackdrop(liveArtwork) else null
             }
-            val liveAppIcons = remember(liveConfig, liveFolders, syncRev) {
+            val liveAppIcons = remember(liveConfig, liveFolders, liveNotifications, syncRev) {
                 val extra = LinkedHashMap(appIcons)
                 val neededPackages = LinkedHashSet<String>()
                 liveConfig.canvasSpec.tiles
@@ -518,7 +525,12 @@ open class RainDroidGlanceWidget(
                             }
                         }
                     }
-                neededPackages.take(16).forEach { pkg ->
+                if (liveConfig.canvasSpec.tiles.any { it.moduleType == WidgetModuleType.NOTIFICATIONS }) {
+                    liveNotifications.asSequence().map { it.packageName }.distinct().take(12).forEach { pkg ->
+                        if (pkg.isNotBlank()) neededPackages += pkg
+                    }
+                }
+                neededPackages.take(24).forEach { pkg ->
                     if (pkg !in extra) {
                         WidgetBitmapMemory.renderAppIconBitmap(context, pkg, sizePx = 96)?.let { bmp ->
                             extra[pkg] = bmp
@@ -1014,6 +1026,7 @@ private fun RenderSingleModule(
             appWidgetId = snapshot.config.appWidgetId,
             tileId = tile.id,
             sizeClass = sizeClass,
+            appIcons = snapshot.bitmaps.appIcons,
             appContext = snapshot.appContext,
             modifier = modifier,
         )

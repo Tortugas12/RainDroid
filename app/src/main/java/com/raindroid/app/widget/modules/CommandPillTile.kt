@@ -45,6 +45,13 @@ fun CommandPillTile(
     val noHeaderAppearance = appearance.copy(showHeader = false)
     val metrics = sizeClass.metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
     val showSearch = dockConfig.showSearchPill || dockConfig.dockApps.isEmpty()
+    val pillVertPad = metrics.scaledDp(11f, 7f, 18f).dp
+    val pillHorizPad = metrics.scaledDp(14f, 10f, 18f).dp
+    val iconDp = metrics.scaledDp(18f, 15f, 24f).dp
+    val labelSp = metrics.scaledSp(13.5f, 11.5f, 16.5f, appearance.textScale.multiplier)
+    val dockTileDp = metrics.scaledDp(42f, 36f, 54f).dp
+    val dockIconDp = (dockTileDp.value * 0.72f).dp
+    val fallbackDockIconDp = (dockTileDp.value * 0.52f).dp
 
     RainGlanceTileContainer(
         appearance = noHeaderAppearance,
@@ -62,39 +69,66 @@ fun CommandPillTile(
                     ?: if (dockConfig.dockApps.isEmpty()) "Search apps, folders, math…" else "Search"
                 Row(
                     modifier = GlanceModifier
+                        .defaultWeight()
                         .cornerRadius(16.dp)
                         .background(Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.10f)))
                         .clickable(WidgetDirectIntents.openCommandPalette(appContext, appWidgetId, tileId))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = pillHorizPad, vertical = pillVertPad),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Image(
                         provider = ImageProvider(RainDroidIcons.Search),
                         contentDescription = "Open Command Palette",
                         colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
-                        modifier = GlanceModifier.size(16.dp),
+                        modifier = GlanceModifier.size(iconDp),
                     )
                     if (showSearchText) {
-                        Spacer(modifier = GlanceModifier.width(7.dp))
+                        Spacer(modifier = GlanceModifier.width(8.dp))
                         Text(
                             text = searchLabel,
                             maxLines = 1,
+                            modifier = GlanceModifier.defaultWeight(),
                             style = TextStyle(
                                 color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                                fontSize = (12f * appearance.textScale.multiplier).sp,
+                                fontSize = labelSp.sp,
                                 fontWeight = FontWeight.Medium,
                                 fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                             ),
                         )
                     }
+                    if (dockConfig.dockApps.isEmpty() && metrics.innerWidthDp >= 220f) {
+                        Spacer(modifier = GlanceModifier.width(6.dp))
+                        Box(
+                            modifier = GlanceModifier
+                                .cornerRadius(8.dp)
+                                .background(Color(ColorMath.withAlpha(appearance.accentArgb, 0.18f)))
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "⌘",
+                                maxLines = 1,
+                                style = TextStyle(
+                                    color = appearance.accentArgb.toGlanceColorProvider(),
+                                    fontSize = metrics.scaledSp(11f, 10f, 13f).sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
+                                ),
+                            )
+                        }
+                    }
                 }
             }
 
             if (dockConfig.dockApps.isNotEmpty()) {
-                Spacer(modifier = GlanceModifier.defaultWeight())
+                if (showSearch) {
+                    Spacer(modifier = GlanceModifier.width(8.dp))
+                } else {
+                    Spacer(modifier = GlanceModifier.defaultWeight())
+                }
                 val maxIcons = metrics.fitDockIconCount(
-                    searchPillWidthDp = if (showSearch) 104f else 0f,
-                    iconSlotDp = 42f,
+                    searchPillWidthDp = if (showSearch) 112f else 0f,
+                    iconSlotDp = dockTileDp.value + 6f,
                     maxSlots = 4,
                 )
                 dockConfig.dockApps.take(maxIcons).forEachIndexed { idx, app ->
@@ -102,8 +136,8 @@ fun CommandPillTile(
                     val bmp = appIcons[app.packageName]
                     Box(
                         modifier = GlanceModifier
-                            .size(38.dp)
-                            .cornerRadius(11.dp)
+                            .size(dockTileDp)
+                            .cornerRadius(12.dp)
                             .background(Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.08f)))
                             .clickable(WidgetDirectIntents.launchApp(appContext, app.packageName, app.activityName)),
                         contentAlignment = Alignment.Center,
@@ -112,17 +146,20 @@ fun CommandPillTile(
                             Image(
                                 provider = ImageProvider(bmp),
                                 contentDescription = app.label,
-                                modifier = GlanceModifier.size(30.dp),
+                                modifier = GlanceModifier.size(dockIconDp),
                             )
                         } else {
                             Image(
                                 provider = ImageProvider(RainDroidIcons.Shortcut),
                                 contentDescription = app.label,
                                 colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
-                                modifier = GlanceModifier.size(20.dp),
+                                modifier = GlanceModifier.size(fallbackDockIconDp),
                             )
                         }
                     }
+                }
+                if (!showSearch) {
+                    Spacer(modifier = GlanceModifier.defaultWeight())
                 }
             }
         }

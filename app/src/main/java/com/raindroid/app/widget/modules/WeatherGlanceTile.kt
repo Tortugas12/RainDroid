@@ -102,8 +102,11 @@ fun WeatherGlanceTile(
             return@RainGlanceTileContainer
         }
 
-        val iconSize = (24f * metrics.scaleFactor).coerceIn(20f, 36f).dp
-        val tempSp = (22f * metrics.scaleFactor).coerceIn(17f, 28f) * appearance.textScale.multiplier
+        val iconSize = metrics.scaledDp(28f, 20f, 44f).dp
+        val tempSp = metrics.scaledSp(24f, 17f, 36f, appearance.textScale.multiplier)
+        val condSp = metrics.scaledSp(12f, 10f, 15.5f, appearance.textScale.multiplier)
+        val forecastIconDp = metrics.scaledDp(15f, 13f, 20f).dp
+        val forecastTextSp = metrics.scaledSp(10.5f, 9f, 13f, appearance.textScale.multiplier)
 
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
@@ -136,7 +139,7 @@ fun WeatherGlanceTile(
                         maxLines = 1,
                         style = TextStyle(
                             color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                            fontSize = (11.5f * appearance.textScale.multiplier).sp,
+                            fontSize = condSp.sp,
                             fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                         ),
                     )
@@ -145,9 +148,10 @@ fun WeatherGlanceTile(
         }
 
         if (showForecast && snapshot.daily.isNotEmpty() && metrics.innerHeightDp >= 106f) {
+            val forecastDays = metrics.fitForecastDays(snapshot.daily.size)
             Spacer(modifier = GlanceModifier.height(6.dp))
             Row(modifier = GlanceModifier.fillMaxWidth()) {
-                snapshot.daily.take(3).forEach { day ->
+                snapshot.daily.take(forecastDays).forEach { day ->
                     val shortDay = runCatching {
                         LocalDate.parse(day.dateIso).format(DateTimeFormatter.ofPattern("EEE", locale))
                     }.getOrDefault(day.dateIso.takeLast(2))
@@ -160,7 +164,7 @@ fun WeatherGlanceTile(
                             maxLines = 1,
                             style = TextStyle(
                                 color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                                fontSize = (10f * appearance.textScale.multiplier).sp,
+                                fontSize = forecastTextSp.sp,
                                 fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                             ),
                         )
@@ -169,7 +173,7 @@ fun WeatherGlanceTile(
                                 provider = ImageProvider(RainDroidIcons.forWmoWeatherCode(day.weatherCode, true)),
                                 contentDescription = null,
                                 colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
-                                modifier = GlanceModifier.size(14.dp),
+                                modifier = GlanceModifier.size(forecastIconDp),
                             )
                         }
                         Text(
@@ -177,7 +181,7 @@ fun WeatherGlanceTile(
                             maxLines = 1,
                             style = TextStyle(
                                 color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                                fontSize = (10f * appearance.textScale.multiplier).sp,
+                                fontSize = forecastTextSp.sp,
                                 fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                             ),
                         )

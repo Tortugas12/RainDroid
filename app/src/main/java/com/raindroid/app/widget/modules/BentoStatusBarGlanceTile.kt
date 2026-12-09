@@ -55,8 +55,12 @@ fun BentoStatusBarGlanceTile(
     val now = LocalDateTime.now()
     val timeText = now.format(DateTimeFormatter.ofPattern(if (use24Hour) "HH:mm" else "h:mm a", locale))
     val dateText = now.format(DateTimeFormatter.ofPattern("EEE, MMM d", locale))
-    val timeSp = (20f * metrics.scaleFactor).coerceIn(16f, 24f) * appearance.textScale.multiplier
-    val dateSp = (11.5f * metrics.scaleFactor) * appearance.textScale.multiplier
+    val timeSp = metrics.scaledSp(21f, 16f, 30f, appearance.textScale.multiplier)
+    val dateSp = metrics.scaledSp(11.5f, 9.5f, 15f, appearance.textScale.multiplier)
+    val pillIconDp = metrics.scaledDp(13.5f, 11.5f, 18f).dp
+    val pillTextSp = metrics.scaledSp(11f, 9.5f, 14f, appearance.textScale.multiplier)
+    val pillHorizPad = metrics.scaledDp(8f, 6f, 12f).dp
+    val pillVertPad = metrics.scaledDp(5f, 3.5f, 8f).dp
     val pillBg = Color(ColorMath.withAlpha(appearance.onSurfaceArgb, 0.11f))
 
     RainGlanceTileContainer(
@@ -106,14 +110,14 @@ fun BentoStatusBarGlanceTile(
                         .cornerRadius(12.dp)
                         .background(pillBg)
                         .clickable(WidgetDirectIntents.openCardDetail(appContext, WidgetModuleType.WEATHER, appWidgetId, tileId))
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                        .padding(horizontal = pillHorizPad, vertical = pillVertPad),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Image(
                         provider = ImageProvider(RainDroidIcons.forWmoWeatherCode(weather.weatherCode, weather.isDay)),
                         contentDescription = weather.conditionLabel,
                         colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
-                        modifier = GlanceModifier.size(13.dp),
+                        modifier = GlanceModifier.size(pillIconDp),
                     )
                     Spacer(modifier = GlanceModifier.width(4.dp))
                     Text(
@@ -121,7 +125,7 @@ fun BentoStatusBarGlanceTile(
                         maxLines = 1,
                         style = TextStyle(
                             color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                            fontSize = 11.sp,
+                            fontSize = pillTextSp.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                         ),
@@ -136,14 +140,14 @@ fun BentoStatusBarGlanceTile(
                         .cornerRadius(12.dp)
                         .background(pillBg)
                         .clickable(WidgetDirectIntents.openCardDetail(appContext, WidgetModuleType.BATTERY_DETAIL, appWidgetId, tileId))
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                        .padding(horizontal = pillHorizPad, vertical = pillVertPad),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Image(
                         provider = ImageProvider(RainDroidIcons.Battery),
                         contentDescription = "Battery ${telemetry.batteryPercent}%",
                         colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
-                        modifier = GlanceModifier.size(13.dp),
+                        modifier = GlanceModifier.size(pillIconDp),
                     )
                     Spacer(modifier = GlanceModifier.width(4.dp))
                     Text(
@@ -151,7 +155,7 @@ fun BentoStatusBarGlanceTile(
                         maxLines = 1,
                         style = TextStyle(
                             color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                            fontSize = 11.sp,
+                            fontSize = pillTextSp.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                         ),
@@ -165,14 +169,14 @@ fun BentoStatusBarGlanceTile(
                     .cornerRadius(12.dp)
                     .background(pillBg)
                     .clickable(WidgetDirectIntents.openCardDetail(appContext, WidgetModuleType.NOTIFICATIONS, appWidgetId, tileId))
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                    .padding(horizontal = pillHorizPad, vertical = pillVertPad),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Image(
                     provider = ImageProvider(RainDroidIcons.Notifications),
                     contentDescription = "Notifications",
                     colorFilter = ColorFilter.tint(appearance.onSurfaceArgb.toGlanceColorProvider()),
-                    modifier = GlanceModifier.size(14.dp),
+                    modifier = GlanceModifier.size(pillIconDp),
                 )
                 if (notifications.isNotEmpty()) {
                     Spacer(modifier = GlanceModifier.width(4.dp))
@@ -188,7 +192,7 @@ fun BentoStatusBarGlanceTile(
                             maxLines = 1,
                             style = TextStyle(
                                 color = 0xFF0F172A.toInt().toGlanceColorProvider(),
-                                fontSize = 10.sp,
+                                fontSize = metrics.scaledSp(10f, 9f, 12.5f).sp,
                                 fontWeight = FontWeight.Bold,
                             ),
                         )

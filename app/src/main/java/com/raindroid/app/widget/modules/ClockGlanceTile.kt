@@ -7,9 +7,7 @@ import android.view.Gravity
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.glance.GlanceModifier
-import androidx.glance.action.actionParametersOf
 import androidx.glance.appwidget.AndroidRemoteViews
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.layout.fillMaxSize
 import com.raindroid.app.BuildConfig
 import com.raindroid.app.R
@@ -17,10 +15,8 @@ import com.raindroid.app.core.design.HorizontalAlignChoice
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.ui.popup.CardDetailPopupActivity
-import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
-import com.raindroid.app.widget.TileHeightTier
 import com.raindroid.app.widget.TileSizeClass
-import com.raindroid.app.widget.WidgetActionKeys
+import com.raindroid.app.widget.WidgetDirectIntents
 import com.raindroid.app.widget.WidgetModuleType
 
 @Composable
@@ -35,26 +31,22 @@ fun ClockGlanceTile(
     appContext: Context? = null,
     modifier: GlanceModifier = GlanceModifier,
 ) {
+    val metrics = sizeClass.metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
     val timeFormat = if (use24Hour) "HH:mm" else "h:mm a"
     val dateFormat = if (clockStyle == "EDITORIAL_TRACKED") "EEE  ·  MMM d" else "EEE, MMM d"
-    val timeSp = when (sizeClass.heightTier) {
-        TileHeightTier.COMPACT -> 21f
-        TileHeightTier.STANDARD -> 26f
-        TileHeightTier.TALL -> 30f
-    } * appearance.textScale.multiplier
-    val dateSp = (if (sizeClass.isCompactHeight) 10f else 11.5f) * appearance.textScale.multiplier
+    val timeSp = metrics.scaledSp(28f, 19f, 44f, appearance.textScale.multiplier)
+    val dateSp = metrics.scaledSp(11.5f, 9.5f, 15.5f, appearance.textScale.multiplier)
     val gravity = when (appearance.horizontalAlignment) {
         HorizontalAlignChoice.START -> Gravity.START or Gravity.CENTER_VERTICAL
         HorizontalAlignChoice.CENTER -> Gravity.CENTER
         HorizontalAlignChoice.END -> Gravity.END or Gravity.CENTER_VERTICAL
     }
 
-    val openClockAction = actionRunCallback<OpenCardDetailPopupActionCallback>(
-        actionParametersOf(
-            WidgetActionKeys.MODULE_TYPE to WidgetModuleType.CLOCK.name,
-            WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
-            WidgetActionKeys.TILE_ID to tileId,
-        ),
+    val openClockAction = WidgetDirectIntents.openCardDetail(
+        appContext = appContext,
+        moduleType = WidgetModuleType.CLOCK,
+        appWidgetId = appWidgetId,
+        tileId = tileId,
     )
 
     val remoteViews = RemoteViews(packageName, R.layout.glance_digital_clock).apply {

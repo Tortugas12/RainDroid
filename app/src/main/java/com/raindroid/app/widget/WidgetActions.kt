@@ -241,7 +241,9 @@ class TriggerWebhookActionCallback : ActionCallback {
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
 
         val app = context.applicationContext as? RainDroidApplication ?: return
-        val config = app.container.widgetConfigRepository.getExistingConfig(appWidgetId) ?: return
+        val config = app.container.widgetConfigRepository.getExistingConfig(WidgetConfigRepository.DASHBOARD_WIDGET_ID)
+            ?: app.container.widgetConfigRepository.getExistingConfig(appWidgetId)
+            ?: return
         val tile = config.canvasSpec.tiles.firstOrNull { it.id == tileId } ?: return
         val webhookCfg = TileConfigCodec.decodeWebhook(tile.customConfigJson)
 
@@ -287,7 +289,9 @@ class CycleStackedTileActionCallback : ActionCallback {
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
 
         val app = context.applicationContext as? RainDroidApplication ?: return
-        val config = app.container.widgetConfigRepository.getExistingConfig(appWidgetId) ?: return
+        val config = app.container.widgetConfigRepository.getExistingConfig(WidgetConfigRepository.DASHBOARD_WIDGET_ID)
+            ?: app.container.widgetConfigRepository.getExistingConfig(appWidgetId)
+            ?: return
         val delta = parameters[WidgetActionKeys.STACK_DELTA] ?: 1
         val updatedSpec = GridLayoutReducer.cycleStackedTile(config.canvasSpec, tileId, delta)
         app.container.widgetConfigRepository.saveConfig(config.copy(canvasSpec = updatedSpec))
@@ -303,7 +307,9 @@ class CycleWidgetPageActionCallback : ActionCallback {
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
 
         val app = context.applicationContext as? RainDroidApplication ?: return
-        val config = app.container.widgetConfigRepository.getExistingConfig(appWidgetId) ?: return
+        val config = app.container.widgetConfigRepository.getExistingConfig(WidgetConfigRepository.DASHBOARD_WIDGET_ID)
+            ?: app.container.widgetConfigRepository.getExistingConfig(appWidgetId)
+            ?: return
         val delta = parameters[WidgetActionKeys.STACK_DELTA] ?: 1
         val updatedSpec = GridLayoutReducer.cycleWidgetPage(config.canvasSpec, delta)
         app.container.widgetConfigRepository.saveConfig(config.copy(canvasSpec = updatedSpec))

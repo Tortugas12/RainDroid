@@ -104,6 +104,7 @@ data class WidgetRenderSnapshot(
     val syncRevision: Long = 0L,
     val packageName: String = BuildConfig.APPLICATION_ID,
     val appContext: Context? = null,
+    val liveAppWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
 )
 
 /**
@@ -287,7 +288,7 @@ open class RainDroidGlanceWidget(
 
         val appIcons = LinkedHashMap<String, Bitmap>()
         packagesToLoadIcons.take(16).forEach { pkg ->
-            WidgetBitmapMemory.renderAppIconBitmap(context, pkg, sizePx = 64)?.let { bmp ->
+            WidgetBitmapMemory.renderAppIconBitmap(context, pkg, sizePx = 96)?.let { bmp ->
                 appIcons[pkg] = bmp
             }
         }
@@ -326,6 +327,7 @@ open class RainDroidGlanceWidget(
             locale = context.resources.configuration.locales[0] ?: Locale.US,
             packageName = context.packageName,
             appContext = context.applicationContext,
+            liveAppWidgetId = appWidgetId,
         )
 
         provideContent {
@@ -499,7 +501,7 @@ open class RainDroidGlanceWidget(
                     }
                 neededPackages.take(16).forEach { pkg ->
                     if (pkg !in extra) {
-                        WidgetBitmapMemory.renderAppIconBitmap(context, pkg, sizePx = 64)?.let { bmp ->
+                        WidgetBitmapMemory.renderAppIconBitmap(context, pkg, sizePx = 96)?.let { bmp ->
                             extra[pkg] = bmp
                         }
                     }
@@ -552,19 +554,61 @@ open class RainDroidGlanceWidget(
     }
 }
 
+internal fun resolveEffectiveWidgetSize(
+    localWidthDp: Float,
+    localHeightDp: Float,
+    minWidthOptionDp: Int,
+    maxWidthOptionDp: Int,
+    minHeightOptionDp: Int,
+    maxHeightOptionDp: Int,
+    isLandscape: Boolean,
+): Pair<Float, Float> {
+    val optW = (if (isLandscape) maxWidthOptionDp else minWidthOptionDp).toFloat()
+    val optH = (if (isLandscape) minHeightOptionDp else maxHeightOptionDp).toFloat()
+    val effectiveW = if (optW >= 80f) maxOf(localWidthDp, optW) else localWidthDp
+    val effectiveH = if (optH >= 60f) maxOf(localHeightDp, optH) else localHeightDp
+    return effectiveW.coerceAtLeast(80f) to effectiveH.coerceAtLeast(60f)
+}
+
 @Composable
 fun RainDroidWidgetBody(
     snapshot: WidgetRenderSnapshot,
     expandedFolderId: String?,
 ) {
     val size = LocalSize.current
-    val isDesktopWidth = size.width >= 420.dp
+    val (resolvedWidthDp, resolvedHeightDp) = remember(
+        size.width.value,
+        size.height.value,
+        snapshot.syncRevision,
+        snapshot.liveAppWidgetId,
+    ) {
+        val ctx = snapshot.appContext
+        val osWidgetId = snapshot.liveAppWidgetId
+        if (ctx != null && osWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            runCatching {
+                val opts = AppWidgetManager.getInstance(ctx).getAppWidgetOptions(osWidgetId)
+                val isLand = ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                resolveEffectiveWidgetSize(
+                    localWidthDp = size.width.value,
+                    localHeightDp = size.height.value,
+                    minWidthOptionDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0),
+                    maxWidthOptionDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0),
+                    minHeightOptionDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0),
+                    maxHeightOptionDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0),
+                    isLandscape = isLand,
+                )
+            }.getOrDefault(size.width.value to size.height.value)
+        } else {
+            size.width.value to size.height.value
+        }
+    }
+    val isDesktopWidth = resolvedWidthDp >= 420f
     val config = snapshot.config
     val tokens = config.themeTokens
     val isFramelessContainer = config.containerSurfaceStyle == SurfaceStyle.FRAMELESS
     val padDp = if (isFramelessContainer) 4f else 8f
-    val innerWidthDp = (size.width.value - padDp * 2f).coerceAtLeast(80f)
-    val innerHeightDp = (size.height.value - padDp * 2f).coerceAtLeast(60f)
+    val innerWidthDp = (resolvedWidthDp - padDp * 2f).coerceAtLeast(80f)
+    val innerHeightDp = (resolvedHeightDp - padDp * 2f).coerceAtLeast(60f)
 
     val containerBgColor = when (config.containerSurfaceStyle) {
         SurfaceStyle.FRAMELESS -> Color.Transparent
@@ -765,6 +809,8 @@ private fun RenderSingleModule(
             appWidgetId = snapshot.config.appWidgetId,
             tileId = tile.id,
             locale = snapshot.locale,
+            sizeClass = sizeClass,
+            appContext = snapshot.appContext,
             modifier = modifier,
         )
         WidgetModuleType.WEATHER -> {
@@ -830,6 +876,8 @@ private fun RenderSingleModule(
                 notes = filtered,
                 appWidgetId = snapshot.config.appWidgetId,
                 tileId = tile.id,
+                sizeClass = sizeClass,
+                appContext = snapshot.appContext,
                 modifier = modifier,
             )
         }
@@ -838,6 +886,8 @@ private fun RenderSingleModule(
             config = TileConfigCodec.decodeCountdown(tile.customConfigJson),
             appWidgetId = snapshot.config.appWidgetId,
             tileId = tile.id,
+            sizeClass = sizeClass,
+            appContext = snapshot.appContext,
             modifier = modifier,
         )
         WidgetModuleType.FOCUS_TIMER -> FocusTimerGlanceTile(
@@ -846,6 +896,7 @@ private fun RenderSingleModule(
             appWidgetId = snapshot.config.appWidgetId,
             tileId = tile.id,
             sizeClass = sizeClass,
+            appContext = snapshot.appContext,
             modifier = modifier,
         )
         WidgetModuleType.SMART_FOLDER -> {
@@ -891,6 +942,8 @@ private fun RenderSingleModule(
             config = TileConfigCodec.decodeBanner(tile.customConfigJson),
             appWidgetId = snapshot.config.appWidgetId,
             tileId = tile.id,
+            sizeClass = sizeClass,
+            appContext = snapshot.appContext,
             modifier = modifier,
         )
         WidgetModuleType.COMMAND_PILL -> CommandPillTile(
@@ -908,6 +961,7 @@ private fun RenderSingleModule(
             tileId = tile.id,
             appWidgetId = snapshot.config.appWidgetId,
             config = TileConfigCodec.decodeWebhook(tile.customConfigJson),
+            sizeClass = sizeClass,
             modifier = modifier,
         )
     }

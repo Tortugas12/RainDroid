@@ -1,6 +1,7 @@
 package com.raindroid.app.widget.modules
 
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -30,9 +31,9 @@ import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.widget.FocusTimerActionCallback
-import com.raindroid.app.widget.OpenCardDetailPopupActionCallback
 import com.raindroid.app.widget.TileSizeClass
 import com.raindroid.app.widget.WidgetActionKeys
+import com.raindroid.app.widget.WidgetDirectIntents
 import com.raindroid.app.widget.WidgetModuleType
 import java.util.Locale
 
@@ -59,39 +60,43 @@ fun FocusTimerGlanceTile(
     appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
     tileId: String = "",
     sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
+    appContext: Context? = null,
     modifier: GlanceModifier = GlanceModifier,
 ) {
+    val metrics = sizeClass.metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
     val remSec = timer.effectiveRemainingSeconds(nowMs)
     val mins = remSec / 60
     val secs = remSec % 60
     val formatted = String.format(Locale.US, "%02d:%02d", mins, secs)
+    val timerSp = metrics.scaledSp(24f, 17f, 36f, appearance.textScale.multiplier)
+    val btnHorizPad = metrics.scaledDp(9f, 6f, 14f).dp
+    val btnVertPad = metrics.scaledDp(5f, 3f, 8f).dp
+    val btnIconDp = metrics.scaledDp(13f, 11f, 17f).dp
+    val btnTextSp = metrics.scaledSp(10.5f, 9.5f, 13f)
 
     RainGlanceTileContainer(
         appearance = appearance,
         defaultTitle = "Focus Timer",
         iconRes = RainDroidIcons.SleepTimer,
-        modifier = modifier.clickable(
-            actionRunCallback<OpenCardDetailPopupActionCallback>(
-                actionParametersOf(
-                    WidgetActionKeys.MODULE_TYPE to WidgetModuleType.FOCUS_TIMER.name,
-                    WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
-                    WidgetActionKeys.TILE_ID to tileId,
-                ),
-            ),
+        modifier = modifier,
+        onClick = WidgetDirectIntents.openCardDetail(
+            appContext = appContext,
+            moduleType = WidgetModuleType.FOCUS_TIMER,
+            appWidgetId = appWidgetId,
+            tileId = tileId,
         ),
     ) {
-        val timeFontSize = if (sizeClass.isCompactHeight) 18f else 22f
         Text(
             text = formatted,
             maxLines = 1,
             style = TextStyle(
                 color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                fontSize = (timeFontSize * appearance.textScale.multiplier).sp,
+                fontSize = timerSp.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = appearance.fontFamily.toGlanceFontFamily(),
             ),
         )
-        Spacer(modifier = GlanceModifier.height(if (sizeClass.isCompactHeight) 4.dp else 6.dp))
+        Spacer(modifier = GlanceModifier.height(if (metrics.isCompactHeight) 4.dp else 6.dp))
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -105,21 +110,21 @@ fun FocusTimerGlanceTile(
                             actionParametersOf(WidgetActionKeys.FOCUS_ACTION to "TOGGLE"),
                         ),
                     )
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = btnHorizPad, vertical = btnVertPad),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(
                         provider = ImageProvider(if (timer.isRunning) RainDroidIcons.Pause else RainDroidIcons.Play),
                         contentDescription = if (timer.isRunning) "Pause Focus" else "Start Focus",
                         colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
-                        modifier = GlanceModifier.size(12.dp),
+                        modifier = GlanceModifier.size(btnIconDp),
                     )
                     Spacer(modifier = GlanceModifier.width(4.dp))
                     Text(
                         text = if (timer.isRunning) "Pause" else "Start",
                         style = TextStyle(
                             color = appearance.accentArgb.toGlanceColorProvider(),
-                            fontSize = 10.sp,
+                            fontSize = btnTextSp.sp,
                             fontWeight = FontWeight.Bold,
                         ),
                     )
@@ -135,13 +140,13 @@ fun FocusTimerGlanceTile(
                             actionParametersOf(WidgetActionKeys.FOCUS_ACTION to "RESET"),
                         ),
                     )
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = btnHorizPad, vertical = btnVertPad),
             ) {
                 Text(
                     text = "Reset",
                     style = TextStyle(
                         color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                        fontSize = 10.sp,
+                        fontSize = btnTextSp.sp,
                         fontWeight = FontWeight.Medium,
                     ),
                 )

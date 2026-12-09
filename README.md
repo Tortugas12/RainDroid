@@ -1,6 +1,6 @@
-# RainDroid (`v2.4.1`)
+# RainDroid (`v2.5.0`)
 
-**A fast, polished home-screen Dashboard widget for Android — one unified Live-Preview Studio, 1:1 Glance-accurate editable themes, hybrid tap + drag card resizing, artwork-forward Media & 2D Quick Dock cards, and instant card-matched 120fps popups.**
+**A fast, responsive home-screen Dashboard widget for Android — one unified Live-Preview Studio, 1:1 Glance-accurate editable themes, fluid dynamic scaling across all 16 cards, a standout Floating Glass Launch Shelf Quick Dock, and instant card-matched 120fps popups.**
 
 ---
 
@@ -8,29 +8,29 @@
 
 - **One Canonical Dashboard Widget (`FullDeckReceiver`)**:
   - One resizable **RainDroid Dashboard** widget in Android's picker backed by a single canonical config. Removing and re-adding the widget never loses your layout, and opening the app drops you straight into your **Live-Preview Dashboard Studio** with **250ms live auto-save** straight to your home screen.
-- **Live-Preview Studio (`StudioWorkbench` + `Layout` / `Theme` / `Card` Tabs)**:
-  - Your interactive live dashboard preview stays pinned right above (or beside on tablets/desktops) a clean 3-tab workbench:
-    - **Layout:** Switch pre-made presets, add/drag/resize cards, adjust grid columns and rows, or tap **Pin Widget** in the top bar.
-    - **Theme:** Pick from editable pre-made themes (with a **Modified** badge and 1-tap **Reset to Default**), tune separate **Outer Frame** vs. **Card Surface**, opacity, corner radius, 1dp specular rim, typography, meter style, and custom colors—updating the whole dashboard cohesively.
-    - **Card:** Tap any card on the preview to resize it instantly with **1-tap size presets** (`1×1`, `2×1`, `2×2`, `4×1`, `4×2`, `4×3`) or **Width / Height `− / +` steppers**, configure its content (including inline **+ New Folder** and app picking/reordering for Quick Dock), and toggle an optional collapsed **Custom Look for This Card** with **Reset to Widget Theme** and **Apply Look to All Cards**.
-- **Strict 1:1 Glance-Parity Styling (`ThemeModels`, `WidgetTileChrome`)**:
-  - Every styling option in the Studio maps 1:1 to real Android Glance primitives (`Frameless`, `Frosted Glass` translucent + 1dp rim, `Solid Card`; `Sans`, `Mono`, `Serif`)—no Compose-only illusions that disappear on the home screen.
-- **Instant Card-Matched Popups (`RainPopupShell`)**:
-  - Tapping any card opens its detail/control popup (`CardDetailPopupActivity`, `MediaHubPopupActivity`, `DeckPopupActivity`, `CommandPaletteActivity`) with **zero 1-frame theme flash** (synchronous memory cache), a crisp **120ms scale+fade pop-in**, and colors, 1dp rim, corner radius, and font matched directly to the tapped card (with a 90% readability floor for frameless cards).
-- **Artwork-Forward Media & Adaptive 2D Quick Dock (`MediaGlanceTile`, `FolderGlanceTile`)**:
-  - **Media:** Full-bleed scrimmed album art on 2×2, full **Prev · Play/Pause · Next** controls on 2×2 and wide cards, and an edge-to-edge bottom progress bar.
-  - **Quick Dock:** Adaptive 2D squircle app grid that fills card width and height (even on compact rows) with a sleek **`+N` / Deck** overflow tile in the final slot instead of a bulky `"Open Dock"` bar.
+- **Truly Responsive Resizing & Live Updates (`RainDroidGlanceWidget`, `WidgetReceivers`, `WidgetSyncCoordinator`)**:
+  - Resizing the widget on your home screen (including Samsung One UI and Pixel Launcher) immediately recalculates live portrait/landscape bounds and scales every card's typography, icons, gauges, buttons, and list counts dynamically—zero frozen layouts or bottom dead space.
+  - Media playback controls (`Play/Pause`, `Previous`, `Next`) and external player track changes immediately sync to all placed home-screen widgets.
+- **Standout Quick Dock — Floating Glass Launch Shelf (`FolderGlanceTile`, `DeckPopupActivity`)**:
+  - Large adaptive app icons (`48–68dp` scaled to card size, crisp `96px` bitmaps) evenly span the full card width inside a raised inner glass tray with zero wasted trailing space, paired with a dedicated accent-tinted **Dock · +N** pill on the right.
+  - Opening the Quick Dock popup displays each pinned app's real launcher icon alongside your nested hidden widgets.
+- **Full-Bleed Search & Full-Card Tap Media (`CommandPillTile`, `MediaGlanceTile`)**:
+  - **Search:** Stretches edge-to-edge across its card with dynamic height/icon/font scaling and a subtle right-side `⌘` quick badge when wide (or direct dock apps when configured).
+  - **Media:** Artwork-forward 2×2 and wide layouts with scaled transport controls; tapping anywhere on the Media card outside the transport buttons opens **Media Hub** immediately.
+- **Unified Dynamic Scaling Across All 16 Cards (`TileSizeClass`, `widget/modules/`)**:
+  - Every built-in card—Clock, Analog Clock, Weather (3–5 day adaptive forecast), Calendar, Media, Bento Status Bar, Quick Dock, Search, Notes, Notifications, Focus Timer, Countdown, Telemetry, Battery Detail, Custom Banner, and Webhook—scales smoothly with its live card width and height and uses direct `PendingIntent` launches.
+- **Live-Preview Studio & Card-Matched Popups (`StudioWorkbench`, `RainPopupShell`)**:
+  - Pinned live dashboard preview with a 3-tab workbench (**Layout**, **Theme**, **Card**), 1:1 Glance-native styling (`Frameless`, `Frosted Glass`, `Solid Card`; `Sans`, `Mono`, `Serif`), editable pre-made themes with 1-tap **Reset to Default**, and zero-flash 120ms card-matched popups.
 
 ---
 
 ## Handy Tips & Controls
 
-- **Two Ways to Resize Any Card:** Tap a card on the preview to select it—then either tap a quick size preset / `− +` stepper right at the top of the **Card** tab, or drag any of its 4 edge handles (Top, Bottom, Left, Right) or Bottom-Right corner handle. Bumped neighbors shift cleanly downward so your layout stays predictable.
-- **Smooth Scrolling vs. Moving Cards:** Swipe normally over unselected cards to scroll a tall dashboard. Tap a card to select it and drag its body directly—or long-press any card—to move it to a new slot.
-- **Zero-Save-Button Editing:** Open RainDroid and tweak anything—every drag, resize, slider, or theme change auto-saves and updates your home-screen widget live.
-- **Editable Pre-Made Themes:** Pick a built-in theme in the **Theme** tab, customize its colors or opacity freely, and tap **Reset to Default** anytime to restore the original factory preset.
-- **Quick Dock Setup Without Leaving the Studio:** Tap a Quick Dock card on the live preview, tap **+ New Folder** (or pick an existing folder), and add/remove/reorder apps right in the **Card** tab.
-- **Preview Over Different Wallpapers:** Tap the wallpaper palette button in the Studio top bar to check readability over light, dark, or colorful backgrounds.
+- **Resize Directly on Your Home Screen:** Drag the widget handles on your home screen at any time—every card automatically reflows and scales its fonts, icons, gauges, forecast days, and list rows to fit cleanly.
+- **Two Ways to Resize Cards in Studio:** Tap a card on the live preview to select it—then either tap a quick size preset / `− +` stepper in the **Card** tab, or drag any of its 4 edge handles or corner handle. Bumped neighbors shift cleanly downward.
+- **Tap Anywhere on Media for Full Controls:** Tap Prev, Play/Pause, or Next directly on the widget, or tap anywhere else on the Media card (artwork, title, background, or progress bar) to pop open the full **Media Hub**.
+- **Quick Dock Setup Without Leaving Studio:** Tap a Quick Dock card on the live preview, tap **+ New Folder** (or pick an existing folder), and add, remove, or reorder apps right in the **Card** tab.
+- **Editable Pre-Made Themes:** Pick a built-in theme in the **Theme** tab, tweak colors or opacity freely, and tap **Reset to Default** anytime to restore the original factory pack.
 
 ---
 

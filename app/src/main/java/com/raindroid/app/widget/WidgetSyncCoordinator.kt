@@ -93,8 +93,11 @@ class WidgetSyncCoordinator(
                 .toSet()
         }.getOrDefault(emptySet())
 
-        val filtered = if (mediaWidgetIds.isEmpty()) targets else targets.filter { it.appWidgetId in mediaWidgetIds }
-        filtered.forEach { bumpAndRedraw(it, reason) }
+        val selectedIds = selectMediaRefreshTargetIds(
+            placedWidgetIds = targets.map { it.appWidgetId },
+            mediaConfigWidgetIds = mediaWidgetIds,
+        )
+        targets.filter { it.appWidgetId in selectedIds }.forEach { bumpAndRedraw(it, reason) }
     }
 
     fun requestImmediateWidgetRefresh(appWidgetId: Int, reason: String) {
@@ -175,5 +178,22 @@ class WidgetSyncCoordinator(
     companion object {
         val KEY_SYNC_REVISION = longPreferencesKey("raindroid_sync_revision")
         val KEY_EXPANDED_FOLDER_ID = stringPreferencesKey("expanded_folder_id")
+
+        /**
+         * Resolves which placed OS widget IDs should redraw on a media event.
+         * Because RainDroid stores its single canonical dashboard under DASHBOARD_WIDGET_ID (0),
+         * if widget ID 0 contains a MEDIA tile, ALL placed widget instances must redraw.
+         */
+        fun selectMediaRefreshTargetIds(
+            placedWidgetIds: List<Int>,
+            mediaConfigWidgetIds: Set<Int>,
+        ): Set<Int> {
+            if (placedWidgetIds.isEmpty()) return emptySet()
+            if (mediaConfigWidgetIds.isEmpty()) return placedWidgetIds.toSet()
+            if (WidgetConfigRepository.DASHBOARD_WIDGET_ID in mediaConfigWidgetIds) {
+                return placedWidgetIds.toSet()
+            }
+            return placedWidgetIds.filter { it in mediaConfigWidgetIds }.toSet()
+        }
     }
 }

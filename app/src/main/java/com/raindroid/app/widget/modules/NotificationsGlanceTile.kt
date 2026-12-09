@@ -45,8 +45,10 @@ fun NotificationsGlanceTile(
 ) {
     val metrics = sizeClass.metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
     val showPreview = metrics.innerHeightDp >= 78f
-    val rowHeightDp = if (showPreview) 32f else 18f
-    val maxRows = metrics.maxListRows(rowHeightDp, maxCap = 5)
+    val rowHeightDp = if (showPreview) metrics.scaledDp(32f, 26f, 40f) else metrics.scaledDp(19f, 16f, 25f)
+    val maxRows = metrics.maxListRows(rowHeightDp, maxCap = 8)
+    val titleSp = metrics.scaledSp(12.5f, 10.5f, 15.5f, appearance.textScale.multiplier)
+    val previewSp = metrics.scaledSp(11f, 9.5f, 13.5f, appearance.textScale.multiplier)
 
     RainGlanceTileContainer(
         appearance = appearance,
@@ -88,7 +90,7 @@ fun NotificationsGlanceTile(
                     maxLines = 1,
                     style = TextStyle(
                         color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                        fontSize = (12f * appearance.textScale.multiplier).sp,
+                        fontSize = titleSp.sp,
                         fontWeight = FontWeight.Medium,
                         fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                     ),
@@ -99,7 +101,7 @@ fun NotificationsGlanceTile(
                         maxLines = 1,
                         style = TextStyle(
                             color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                            fontSize = (11f * appearance.textScale.multiplier).sp,
+                            fontSize = previewSp.sp,
                             fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                         ),
                     )

@@ -32,13 +32,18 @@ data class TileSizeClass(
         val rim = if (hasBorder) 2f else 0f
         val innerW = (widthDp - paddingDp * 2f - rim).coerceAtLeast(32f)
         val innerH = (heightDp - paddingDp * 2f - rim).coerceAtLeast(24f)
-        val scale = minOf(innerW / 160f, innerH / 96f).coerceIn(0.72f, 1.32f)
+        val wScale = (innerW / 160f).coerceIn(0.68f, 1.85f)
+        val hScale = (innerH / 92f).coerceIn(0.68f, 1.85f)
+        val blended = (minOf(wScale, hScale) * 0.65f + ((wScale + hScale) * 0.5f) * 0.35f)
+            .coerceIn(0.72f, 1.65f)
         return TileMetrics(
             slotWidthDp = widthDp,
             slotHeightDp = heightDp,
             innerWidthDp = innerW,
             innerHeightDp = innerH,
-            scaleFactor = scale,
+            scaleFactor = blended,
+            widthScale = wScale,
+            heightScale = hScale,
         )
     }
 
@@ -83,6 +88,8 @@ data class TileMetrics(
     val innerWidthDp: Float,
     val innerHeightDp: Float,
     val scaleFactor: Float,
+    val widthScale: Float = scaleFactor,
+    val heightScale: Float = scaleFactor,
 ) {
     val isUltraCompactHeight: Boolean get() = innerHeightDp < 54f
     val isCompactHeight: Boolean get() = innerHeightDp < 78f
@@ -90,13 +97,21 @@ data class TileMetrics(
     val isWideCard: Boolean get() = innerWidthDp >= 225f
     val isSquareOrTall: Boolean get() = innerHeightDp >= 104f && innerWidthDp < 225f
 
-    fun maxListRows(rowHeightDp: Float, headerReserveDp: Float = 0f, maxCap: Int = 6): Int {
+    fun scaledSp(baseSp: Float, minSp: Float, maxSp: Float, textScaleMultiplier: Float = 1f): Float {
+        return (baseSp * scaleFactor).coerceIn(minSp, maxSp) * textScaleMultiplier
+    }
+
+    fun scaledDp(baseDp: Float, minDp: Float, maxDp: Float): Float {
+        return (baseDp * scaleFactor).coerceIn(minDp, maxDp)
+    }
+
+    fun maxListRows(rowHeightDp: Float, headerReserveDp: Float = 0f, maxCap: Int = 8): Int {
         val avail = (innerHeightDp - headerReserveDp).coerceAtLeast(0f)
         if (avail < rowHeightDp * 0.85f) return 1
         return (avail / rowHeightDp).toInt().coerceIn(1, maxCap)
     }
 
-    fun fitGaugeSizeDp(count: Int, gapDp: Float = 6f, minDp: Float = 32f, maxDp: Float = 62f): Float {
+    fun fitGaugeSizeDp(count: Int, gapDp: Float = 6f, minDp: Float = 32f, maxDp: Float = 84f): Float {
         val safeCount = count.coerceAtLeast(1)
         val byWidth = (innerWidthDp - (safeCount - 1) * gapDp) / safeCount
         val byHeight = innerHeightDp - 4f
@@ -106,5 +121,24 @@ data class TileMetrics(
     fun fitDockIconCount(searchPillWidthDp: Float = 108f, iconSlotDp: Float = 44f, maxSlots: Int = 4): Int {
         val remaining = (innerWidthDp - searchPillWidthDp - 8f).coerceAtLeast(0f)
         return (remaining / iconSlotDp).toInt().coerceIn(0, maxSlots)
+    }
+
+    fun fitDockTileSizeDp(
+        slotCount: Int,
+        showLabels: Boolean,
+        reserveRightPillDp: Float = 0f,
+        gapDp: Float = 8f,
+    ): Float {
+        val safeCount = slotCount.coerceAtLeast(1)
+        val availW = (innerWidthDp - reserveRightPillDp - gapDp * (safeCount - 1)).coerceAtLeast(36f)
+        val byWidth = availW / safeCount.toFloat()
+        val labelReserve = if (showLabels) 16f else 4f
+        val byHeight = (innerHeightDp - labelReserve - 6f).coerceAtLeast(36f)
+        return minOf(byWidth, byHeight).coerceIn(40f, 68f)
+    }
+
+    fun fitForecastDays(maxAvailable: Int): Int {
+        val byWidth = (innerWidthDp / 48f).toInt().coerceIn(3, 5)
+        return byWidth.coerceAtMost(maxAvailable.coerceAtLeast(0))
     }
 }

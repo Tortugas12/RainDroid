@@ -31,6 +31,7 @@ import com.raindroid.app.core.design.MeterStyle
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
 import com.raindroid.app.data.repo.DeviceTelemetrySnapshot
+import com.raindroid.app.widget.TileMetrics
 import com.raindroid.app.widget.TileSizeClass
 import com.raindroid.app.widget.WidgetDirectIntents
 import com.raindroid.app.widget.WidgetModuleType
@@ -49,7 +50,8 @@ fun TelemetryGlanceTile(
     modifier: GlanceModifier = GlanceModifier,
 ) {
     val metrics = sizeClass.metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
-    val gaugeDp = metrics.fitGaugeSizeDp(count = 3, gapDp = 6f, minDp = 34f, maxDp = 58f).dp
+    val gaugeDp = metrics.fitGaugeSizeDp(count = 3, gapDp = 6f, minDp = 34f, maxDp = 80f).dp
+    val rowSpacingDp = metrics.scaledDp(6f, 3.5f, 10f).dp
 
     RainGlanceTileContainer(
         appearance = appearance,
@@ -97,11 +99,11 @@ fun TelemetryGlanceTile(
                 }
             }
             MeterStyle.SEGMENTED_PILL -> {
-                SegmentedMeterRow("BAT", telemetry.batteryPercent, appearance)
-                Spacer(modifier = GlanceModifier.height(5.dp))
-                SegmentedMeterRow("RAM", telemetry.ramUsedPercent, appearance)
-                Spacer(modifier = GlanceModifier.height(5.dp))
-                SegmentedMeterRow("DSK", telemetry.storageUsedPercent, appearance)
+                SegmentedMeterRow("BAT", telemetry.batteryPercent, appearance, metrics)
+                Spacer(modifier = GlanceModifier.height(rowSpacingDp))
+                SegmentedMeterRow("RAM", telemetry.ramUsedPercent, appearance, metrics)
+                Spacer(modifier = GlanceModifier.height(rowSpacingDp))
+                SegmentedMeterRow("DSK", telemetry.storageUsedPercent, appearance, metrics)
             }
             MeterStyle.TEXT_ONLY -> {
                 Row(modifier = GlanceModifier.fillMaxWidth()) {
@@ -110,7 +112,7 @@ fun TelemetryGlanceTile(
                         maxLines = 2,
                         style = TextStyle(
                             color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                            fontSize = (12f * appearance.textScale.multiplier).sp,
+                            fontSize = metrics.scaledSp(12.5f, 10.5f, 16f, appearance.textScale.multiplier).sp,
                             fontWeight = FontWeight.Medium,
                             fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                         ),
@@ -118,11 +120,11 @@ fun TelemetryGlanceTile(
                 }
             }
             MeterStyle.LINEAR_BAR -> {
-                LinearMeterRow("BAT", telemetry.batteryPercent, appearance)
-                Spacer(modifier = GlanceModifier.height(5.dp))
-                LinearMeterRow("RAM", telemetry.ramUsedPercent, appearance)
-                Spacer(modifier = GlanceModifier.height(5.dp))
-                LinearMeterRow("DSK", telemetry.storageUsedPercent, appearance)
+                LinearMeterRow("BAT", telemetry.batteryPercent, appearance, metrics)
+                Spacer(modifier = GlanceModifier.height(rowSpacingDp))
+                LinearMeterRow("RAM", telemetry.ramUsedPercent, appearance, metrics)
+                Spacer(modifier = GlanceModifier.height(rowSpacingDp))
+                LinearMeterRow("DSK", telemetry.storageUsedPercent, appearance, metrics)
             }
         }
     }
@@ -177,8 +179,11 @@ private fun LinearMeterRow(
     label: String,
     percent: Int,
     appearance: ResolvedCardAppearance,
+    metrics: TileMetrics,
 ) {
     val clamped = percent.coerceIn(0, 100)
+    val labelSp = metrics.scaledSp(10.5f, 9f, 13.5f, appearance.textScale.multiplier)
+    val barHeightDp = metrics.scaledDp(6f, 4f, 9f).dp
     Row(
         modifier = GlanceModifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -188,7 +193,7 @@ private fun LinearMeterRow(
             modifier = GlanceModifier.width(34.dp),
             style = TextStyle(
                 color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                fontSize = (10f * appearance.textScale.multiplier).sp,
+                fontSize = labelSp.sp,
                 fontWeight = FontWeight.Medium,
                 fontFamily = appearance.fontFamily.toGlanceFontFamily(),
             ),
@@ -197,7 +202,7 @@ private fun LinearMeterRow(
             progress = clamped / 100f,
             modifier = GlanceModifier
                 .defaultWeight()
-                .height(5.dp),
+                .height(barHeightDp),
             color = appearance.accentArgb.toGlanceColorProvider(),
             backgroundColor = ColorMath.withAlpha(appearance.onSurfaceArgb, 0.16f).toGlanceColorProvider(),
         )
@@ -206,7 +211,7 @@ private fun LinearMeterRow(
             text = "$clamped%",
             style = TextStyle(
                 color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                fontSize = (10f * appearance.textScale.multiplier).sp,
+                fontSize = labelSp.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = appearance.fontFamily.toGlanceFontFamily(),
             ),
@@ -219,8 +224,11 @@ private fun SegmentedMeterRow(
     label: String,
     percent: Int,
     appearance: ResolvedCardAppearance,
+    metrics: TileMetrics,
 ) {
     val filledSegments = ((percent.coerceIn(0, 100) / 100f) * 8f).toInt().coerceIn(0, 8)
+    val labelSp = metrics.scaledSp(10.5f, 9f, 13.5f, appearance.textScale.multiplier)
+    val barHeightDp = metrics.scaledDp(6f, 4f, 9f).dp
     Row(
         modifier = GlanceModifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -230,7 +238,7 @@ private fun SegmentedMeterRow(
             modifier = GlanceModifier.width(34.dp),
             style = TextStyle(
                 color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                fontSize = (10f * appearance.textScale.multiplier).sp,
+                fontSize = labelSp.sp,
                 fontWeight = FontWeight.Medium,
                 fontFamily = appearance.fontFamily.toGlanceFontFamily(),
             ),
@@ -241,7 +249,7 @@ private fun SegmentedMeterRow(
                 Box(
                     modifier = GlanceModifier
                         .defaultWeight()
-                        .height(6.dp)
+                        .height(barHeightDp)
                         .cornerRadius(3.dp)
                         .background(
                             Color(
@@ -258,7 +266,7 @@ private fun SegmentedMeterRow(
             text = "${percent.coerceIn(0, 100)}%",
             style = TextStyle(
                 color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                fontSize = (10f * appearance.textScale.multiplier).sp,
+                fontSize = labelSp.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = appearance.fontFamily.toGlanceFontFamily(),
             ),

@@ -43,9 +43,10 @@ fun BatteryDetailGlanceTile(
         appWidgetId = appWidgetId,
         tileId = tileId,
     )
-    val ringDpFloat = minOf(metrics.innerHeightDp - 4f, metrics.innerWidthDp * 0.38f).coerceIn(36f, 62f)
+    val ringDpFloat = minOf(metrics.innerHeightDp - 4f, metrics.innerWidthDp * 0.40f).coerceIn(36f, 84f)
     val ringSize = ringDpFloat.dp
-    val pctSp = (18f * metrics.scaleFactor).coerceIn(15f, 24f) * appearance.textScale.multiplier
+    val pctSp = metrics.scaledSp(20f, 15f, 30f, appearance.textScale.multiplier)
+    val subtitleSp = metrics.scaledSp(11.5f, 9.5f, 14.5f, appearance.textScale.multiplier)
     val remainingTextW = metrics.innerWidthDp - ringDpFloat - 8f
     val subtitle = if (remainingTextW < 105f) {
         if (telemetry.isCharging) "Charging" else "On Battery"
@@ -88,7 +89,7 @@ fun BatteryDetailGlanceTile(
                     maxLines = 1,
                     style = TextStyle(
                         color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                        fontSize = (11f * appearance.textScale.multiplier).sp,
+                        fontSize = subtitleSp.sp,
                         fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                     ),
                 )

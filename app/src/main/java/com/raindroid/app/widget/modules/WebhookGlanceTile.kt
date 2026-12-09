@@ -9,7 +9,6 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.action.actionParametersOf
-import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
@@ -29,6 +28,7 @@ import androidx.glance.text.TextStyle
 import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.RainDroidIcons
 import com.raindroid.app.core.design.ResolvedCardAppearance
+import com.raindroid.app.widget.TileSizeClass
 import com.raindroid.app.widget.TriggerWebhookActionCallback
 import com.raindroid.app.widget.WebhookTileConfig
 import com.raindroid.app.widget.WidgetActionKeys
@@ -39,8 +39,15 @@ fun WebhookGlanceTile(
     tileId: String,
     appWidgetId: Int,
     config: WebhookTileConfig,
+    sizeClass: TileSizeClass = TileSizeClass.DEFAULT,
     modifier: GlanceModifier = GlanceModifier,
 ) {
+    val metrics = sizeClass.metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
+    val badgeDp = metrics.scaledDp(30f, 24f, 42f)
+    val badgeIconDp = (badgeDp * 0.56f).dp
+    val titleSp = metrics.scaledSp(13.5f, 11f, 17f, appearance.textScale.multiplier)
+    val statusSp = metrics.scaledSp(10.5f, 9f, 13f, appearance.textScale.multiplier)
+    val methodSp = metrics.scaledSp(9.5f, 8.5f, 11.5f)
     val isHealthy = config.lastStatusCode in 200..299
     val isError = config.lastCheckedEpochMs > 0L && !isHealthy
     val statusColorArgb = when {
@@ -54,17 +61,21 @@ fun WebhookGlanceTile(
         config.lastCheckedEpochMs > 0L -> "${config.lastStatusLabel} · $ageLabel"
         else -> "${config.httpMethod} · Tap to run"
     }
+    val hostPreview = if (metrics.isTallHeight && config.url.isNotBlank()) {
+        runCatching { java.net.URI(config.url).host }.getOrNull().orEmpty()
+    } else {
+        ""
+    }
 
     RainGlanceTileContainer(
         appearance = appearance,
         defaultTitle = config.label.ifBlank { "Webhook" },
         iconRes = RainDroidIcons.Webhook,
-        modifier = modifier.clickable(
-            actionRunCallback<TriggerWebhookActionCallback>(
-                actionParametersOf(
-                    WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
-                    WidgetActionKeys.TILE_ID to tileId,
-                ),
+        modifier = modifier,
+        onClick = actionRunCallback<TriggerWebhookActionCallback>(
+            actionParametersOf(
+                WidgetActionKeys.APP_WIDGET_ID to appWidgetId,
+                WidgetActionKeys.TILE_ID to tileId,
             ),
         ),
     ) {
@@ -75,7 +86,7 @@ fun WebhookGlanceTile(
             if (appearance.showIcons) {
                 Box(
                     modifier = GlanceModifier
-                        .size(28.dp)
+                        .size(badgeDp.dp)
                         .cornerRadius(8.dp)
                         .background(Color(ColorMath.withAlpha(statusColorArgb, 0.20f))),
                     contentAlignment = Alignment.Center,
@@ -84,7 +95,7 @@ fun WebhookGlanceTile(
                         provider = ImageProvider(RainDroidIcons.Webhook),
                         contentDescription = config.label,
                         colorFilter = ColorFilter.tint(statusColorArgb.toGlanceColorProvider()),
-                        modifier = GlanceModifier.size(16.dp),
+                        modifier = GlanceModifier.size(badgeIconDp),
                     )
                 }
                 Spacer(modifier = GlanceModifier.width(8.dp))
@@ -95,7 +106,7 @@ fun WebhookGlanceTile(
                     maxLines = 1,
                     style = TextStyle(
                         color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                        fontSize = (13f * appearance.textScale.multiplier).sp,
+                        fontSize = titleSp.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                     ),
@@ -114,7 +125,7 @@ fun WebhookGlanceTile(
                         maxLines = 1,
                         style = TextStyle(
                             color = appearance.mutedTextArgb.toGlanceColorProvider(),
-                            fontSize = (10f * appearance.textScale.multiplier).sp,
+                            fontSize = statusSp.sp,
                             fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                         ),
                     )
@@ -129,8 +140,20 @@ fun WebhookGlanceTile(
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                 style = TextStyle(
                     color = appearance.accentArgb.toGlanceColorProvider(),
-                    fontSize = 9.sp,
+                    fontSize = methodSp.sp,
                     fontWeight = FontWeight.Bold,
+                ),
+            )
+        }
+        if (hostPreview.isNotBlank()) {
+            Spacer(modifier = GlanceModifier.height(4.dp))
+            Text(
+                text = hostPreview,
+                maxLines = 1,
+                style = TextStyle(
+                    color = appearance.mutedTextArgb.toGlanceColorProvider(),
+                    fontSize = metrics.scaledSp(10f, 8.5f, 12f).sp,
+                    fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                 ),
             )
         }

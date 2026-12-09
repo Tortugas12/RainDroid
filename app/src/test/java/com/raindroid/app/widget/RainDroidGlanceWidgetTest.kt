@@ -662,4 +662,105 @@ class RainDroidGlanceWidgetTest {
         onNode(hasContentDescription("Pause")).assertExists()
         onNode(hasContentDescription("Next")).assertExists()
     }
+
+    @Test
+    fun quickDockFloatingShelfShowsAccentDockPillAndAllApps() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(360.dp, 110.dp))
+        val mixedFolder = GlanceFolderDisplay(
+            folderId = "fld_shelf",
+            name = "Quick Dock",
+            iconName = "widget_drawer",
+            tintHex = "#38BDF8",
+            presentationMode = FolderPresentationMode.POPUP_OVERLAY,
+            items = listOf(
+                GlanceFolderItemDisplay("i1", DeckItemType.APP, "Spotify", packageName = "com.spotify.music"),
+                GlanceFolderItemDisplay("i2", DeckItemType.SHORTCUT, "GitHub", shortcutUri = "https://github.com"),
+                GlanceFolderItemDisplay("i3", DeckItemType.INTERNAL_WIDGET, "Hidden Telemetry"),
+            ),
+        )
+        val snap = buildSnapshot(
+            archetype = WidgetArchetype.SMART_FOLDER_TILE,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = GridCanvasSpec(
+                columnsPhone = 4,
+                tiles = listOf(
+                    GridTileSpec("f_shelf", WidgetModuleType.SMART_FOLDER, 0, 0, 4, 1, folderId = "fld_shelf"),
+                ),
+            ),
+        ).copy(folders = mapOf(mixedFolder.folderId to mixedFolder))
+        provideComposable {
+            RainDroidWidgetBody(snapshot = snap, expandedFolderId = null)
+        }
+        onNode(hasContentDescription("Spotify")).assertExists()
+        onNode(hasContentDescription("GitHub")).assertExists()
+        onNode(hasText("+1")).assertExists()
+        onNode(hasText("Dock")).assertExists()
+        onNode(hasText("+1 Dock")).assertDoesNotExist()
+        onNode(hasText("Hidden Telemetry")).assertDoesNotExist()
+    }
+
+    @Test
+    fun wideCommandPillShowsFullBleedSearchAndCommandBadge() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(360.dp, 88.dp))
+        val cmdSnap = buildSnapshot(
+            archetype = WidgetArchetype.COMMAND_PILL,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = GridCanvasSpec(
+                columnsPhone = 4,
+                tiles = listOf(GridTileSpec("c_wide", WidgetModuleType.COMMAND_PILL, 0, 0, 4, 1)),
+            ),
+        )
+        provideComposable {
+            RainDroidWidgetBody(snapshot = cmdSnap, expandedFolderId = null)
+        }
+        onNode(hasText("Search apps, folders, math…")).assertExists()
+        onNode(hasText("⌘")).assertExists()
+    }
+
+    @Test
+    fun rendersExpandedNotesAndCountdownInTallWidget() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(360.dp, 340.dp))
+        val tallNote = GlanceNoteDisplay(
+            id = "note_tall",
+            title = "Release Checklist",
+            body = "",
+            checklist = listOf(
+                ChecklistItem("t1", "Verify resize handling", true),
+                ChecklistItem("t2", "Verify media refresh", true),
+                ChecklistItem("t3", "Audit popup icons", false),
+                ChecklistItem("t4", "Check floating dock", false),
+                ChecklistItem("t5", "Check full-bleed search", false),
+                ChecklistItem("t6", "Run full lint gate", false),
+            ),
+        )
+        val snap = buildSnapshot(
+            archetype = WidgetArchetype.MODULAR_GRID,
+            surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+            canvasSpec = GridCanvasSpec(
+                columnsPhone = 4,
+                tiles = listOf(
+                    GridTileSpec("n_tall", WidgetModuleType.NOTES, 0, 0, 2, 1),
+                    GridTileSpec(
+                        id = "cd_tall",
+                        moduleType = WidgetModuleType.COUNTDOWN,
+                        col = 2,
+                        row = 0,
+                        colSpan = 2,
+                        rowSpan = 1,
+                        customConfigJson = TileConfigCodec.encodeCountdown(
+                            CountdownTileConfig("Alpha Launch", "2027-06-01"),
+                        ),
+                    ),
+                ),
+            ),
+        ).copy(notes = listOf(tallNote))
+        provideComposable {
+            RainDroidWidgetBody(snapshot = snap, expandedFolderId = null)
+        }
+        tallNote.checklist.forEach { item ->
+            onNode(hasText(item.text)).assertExists()
+        }
+        onNode(hasText("Alpha Launch")).assertExists()
+        onNode(hasText("2027-06-01")).assertExists()
+    }
 }

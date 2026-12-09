@@ -87,6 +87,10 @@ fun CalendarGlanceTile(
             return@RainGlanceTileContainer
         }
 
+        val headerSp = metrics.scaledSp(13.5f, 11.5f, 16.5f, appearance.textScale.multiplier)
+        val timePillSp = metrics.scaledSp(10.5f, 9.5f, 13f, appearance.textScale.multiplier)
+        val eventTitleSp = metrics.scaledSp(12.5f, 10.5f, 15.5f, appearance.textScale.multiplier)
+        val rowH = metrics.scaledDp(27f, 22f, 34f)
         val showCompactHeader = !appearance.showHeader && metrics.innerHeightDp >= 90f
         if (showCompactHeader) {
             Row(
@@ -97,7 +101,7 @@ fun CalendarGlanceTile(
                     provider = ImageProvider(RainDroidIcons.Calendar),
                     contentDescription = null,
                     colorFilter = ColorFilter.tint(appearance.accentArgb.toGlanceColorProvider()),
-                    modifier = GlanceModifier.size(14.dp),
+                    modifier = GlanceModifier.size(metrics.scaledDp(14f, 12f, 18f).dp),
                 )
                 Spacer(modifier = GlanceModifier.width(6.dp))
                 Text(
@@ -105,7 +109,7 @@ fun CalendarGlanceTile(
                     maxLines = 1,
                     style = TextStyle(
                         color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                        fontSize = (13f * appearance.textScale.multiplier).sp,
+                        fontSize = headerSp.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                     ),
@@ -115,9 +119,9 @@ fun CalendarGlanceTile(
         }
 
         val maxRows = metrics.maxListRows(
-            rowHeightDp = 28f,
+            rowHeightDp = rowH,
             headerReserveDp = if (showCompactHeader) 24f else 0f,
-            maxCap = 5,
+            maxCap = 8,
         )
         events.take(maxRows).forEachIndexed { idx, event ->
             if (idx > 0) Spacer(modifier = GlanceModifier.height(4.dp))
@@ -141,7 +145,7 @@ fun CalendarGlanceTile(
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     style = TextStyle(
                         color = appearance.accentArgb.toGlanceColorProvider(),
-                        fontSize = (10.5f * appearance.textScale.multiplier).sp,
+                        fontSize = timePillSp.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                     ),
@@ -153,7 +157,7 @@ fun CalendarGlanceTile(
                     modifier = GlanceModifier.defaultWeight(),
                     style = TextStyle(
                         color = appearance.onSurfaceArgb.toGlanceColorProvider(),
-                        fontSize = (12f * appearance.textScale.multiplier).sp,
+                        fontSize = eventTitleSp.sp,
                         fontFamily = appearance.fontFamily.toGlanceFontFamily(),
                     ),
                 )

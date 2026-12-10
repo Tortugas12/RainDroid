@@ -134,11 +134,17 @@ internal fun NotificationsDetailPanel(
                             }
                         },
                         onOpenItem = { item ->
-                            container.notificationSummaryRepository.launchNotification(
+                            val shouldAutoCancel = item.isAutoCancel && item.isClearable
+                            val launched = container.notificationSummaryRepository.launchNotification(
                                 key = item.key,
                                 packageName = item.packageName,
+                                senderContext = context,
+                                autoCancel = shouldAutoCancel,
                                 fallbackLaunch = { pkg -> container.appLauncherRepository.launchApp(pkg) },
                             )
+                            if (launched && shouldAutoCancel) {
+                                container.widgetSyncCoordinator.requestRefresh("notif_opened_auto_cancel", debounceMs = 0L)
+                            }
                             onDismiss()
                         },
                     )

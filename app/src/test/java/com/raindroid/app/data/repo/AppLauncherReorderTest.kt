@@ -79,4 +79,20 @@ class AppLauncherReorderTest {
         assertEquals(listOf("a", "b"), compacted.map { it.itemId })
         assertEquals(listOf(0, 1), compacted.map { it.gridSlot })
     }
+
+    @Test
+    fun gridSlotMoveAndCompactPreserveSortOrderRelativeToWidgets() {
+        val appItems = listOf(
+            item("s1", "f1", order = 1, gridSlot = 0),
+            item("s2", "f1", order = 2, gridSlot = 1),
+        )
+        val moved = FolderGridLayoutReducer.moveItemToSlot(appItems, "s1", targetSlot = 3, columns = 4)
+        assertEquals(listOf(2, 1), moved.map { it.sortOrder })
+        assertEquals(listOf(1, 3), moved.map { it.gridSlot })
+
+        val compacted = FolderGridLayoutReducer.compactGrid(moved)
+        assertEquals(listOf("s2", "s1"), compacted.map { it.itemId })
+        assertEquals(listOf(2, 1), compacted.map { it.sortOrder })
+        assertEquals(listOf(0, 1), compacted.map { it.gridSlot })
+    }
 }

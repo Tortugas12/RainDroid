@@ -50,6 +50,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.raindroid.app.core.design.ColorMath
 import com.raindroid.app.core.design.RainDroidIcons
+import com.raindroid.app.data.repo.FaviconUrlResolver
 import com.raindroid.app.data.repo.ShortcutIconStore
 import com.raindroid.app.widget.WidgetBitmapMemory
 import kotlinx.coroutines.launch
@@ -119,10 +120,7 @@ fun ShortcutEditorDialog(
     }
     val tintColor = Color(ColorMath.parseHex(tintHex, 0xFF38BDF8.toInt()))
     val trimmedUri = uri.trim()
-    val canFetchFavicon = !isFetchingFavicon &&
-        trimmedUri.isNotEmpty() &&
-        !trimmedUri.startsWith("intent:", ignoreCase = true) &&
-        trimmedUri.removePrefix("https://").removePrefix("http://").contains('.')
+    val canFetchFavicon = !isFetchingFavicon && FaviconUrlResolver.canFetchFavicon(trimmedUri)
 
     AlertDialog(
         onDismissRequest = ::handleCancel,

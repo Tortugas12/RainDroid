@@ -2,6 +2,7 @@ package com.raindroid.app.ui.popup
 
 import com.raindroid.app.data.db.DeckFolderItemEntity
 import com.raindroid.app.data.db.DeckItemType
+import java.util.Locale
 
 sealed interface DeckPopupSection {
     data class AppGrid(val items: List<DeckFolderItemEntity>) : DeckPopupSection
@@ -16,7 +17,13 @@ object DeckPopupSectionReducer {
      * while INTERNAL_WIDGET and EXTERNAL_APPWIDGET_HOOK items stay at their exact vertical position.
      */
     fun buildOrderedSections(items: List<DeckFolderItemEntity>): List<DeckPopupSection> {
-        val sorted = items.sortedWith(compareBy<DeckFolderItemEntity>({ it.sortOrder }, { it.itemId }))
+        val sorted = items.sortedWith(
+            compareBy<DeckFolderItemEntity>(
+                { it.sortOrder },
+                { it.label.lowercase(Locale.ROOT) },
+                { it.itemId },
+            ),
+        )
         val sections = mutableListOf<DeckPopupSection>()
         val pendingApps = mutableListOf<DeckFolderItemEntity>()
 

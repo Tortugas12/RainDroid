@@ -1,8 +1,10 @@
 package com.raindroid.app.data.repo
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
+import android.os.Build
 import android.service.notification.StatusBarNotification
 import com.raindroid.app.data.prefs.NotificationFilterMode
 import com.raindroid.app.media.RainNotificationListenerService
@@ -21,6 +23,7 @@ data class NotificationSummaryItem(
     val isRedacted: Boolean = false,
     val isClearable: Boolean = true,
     val shadeRank: Int = Int.MAX_VALUE,
+    val isAutoCancel: Boolean = false,
 )
 
 data class NotificationAppGroup(
@@ -146,6 +149,7 @@ class NotificationSummaryRepository(
                 } else {
                     Int.MAX_VALUE
                 }
+                val isAutoCancel = (sbn.notification.flags and Notification.FLAG_AUTO_CANCEL) != 0
                 NotificationSummaryItem(
                     key = sbn.key,
                     packageName = sbn.packageName,
@@ -155,6 +159,7 @@ class NotificationSummaryRepository(
                     postTimeEpochMs = sbn.postTime,
                     isClearable = sbn.isClearable,
                     shadeRank = rank,
+                    isAutoCancel = isAutoCancel,
                 )
             }
             .distinctBy { it.key }
@@ -199,24 +204,54 @@ class NotificationSummaryRepository(
     }
 
     /**
-     * Fires the notification's exact PendingIntent deep-link when available, falling back to
-     * launching the source app's main activity.
+     * Fires the notification's exact PendingIntent deep-link with Android 14-17 Background Activity
+     * Launch (BAL) opt-in from the foreground sender context, falling back to launching the source
+     * app's main activity. Auto-cancels clearable FLAG_AUTO_CANCEL notifications when [autoCancel] is true.
      */
     fun launchNotification(
         key: String,
         packageName: String,
+        senderContext: Context = context,
+        autoCancel: Boolean = false,
         fallbackLaunch: (String) -> Boolean,
     ): Boolean {
         val pending = contentIntents[key]
-        if (pending != null) {
-            val sent = runCatching {
-                pending.send()
-                true
-            }.getOrDefault(false)
-            if (sent) return true
+        val sentPending = if (pending != null) {
+            sendPendingIntentWithBalOptIn(senderContext, pending)
+        } else {
+            false
         }
-        return fallbackLaunch(packageName)
+        val launched = sentPending || fallbackLaunch(packageName)
+        if (launched && autoCancel) {
+            dismissNotification(key)
+        }
+        return launched
     }
+
+    private fun sendPendingIntentWithBalOptIn(
+        senderContext: Context,
+        pending: PendingIntent,
+    ): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= 36) {
+            val options = ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE,
+                )
+                .toBundle()
+            pending.send(senderContext, 0, null, null, null, null, options)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            val options = ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                )
+                .toBundle()
+            pending.send(senderContext, 0, null, null, null, null, options)
+        } else {
+            pending.send()
+        }
+        true
+    }.getOrDefault(false)
 
     /**
      * Clears a single clearable notification from Android and optimistically removes it locally.

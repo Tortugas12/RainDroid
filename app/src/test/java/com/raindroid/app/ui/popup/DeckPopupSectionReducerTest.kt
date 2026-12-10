@@ -12,12 +12,13 @@ class DeckPopupSectionReducerTest {
         id: String,
         type: DeckItemType,
         sortOrder: Int,
+        label: String = id,
     ) = DeckFolderItemEntity(
         itemId = id,
         folderId = "fld_1",
         itemType = type.name,
         sortOrder = sortOrder,
-        label = id,
+        label = label,
         payloadJson = "{}",
     )
 
@@ -53,6 +54,22 @@ class DeckPopupSectionReducerTest {
         assertEquals("widget_2", (sections[1] as DeckPopupSection.InternalWidget).item.itemId)
         assertTrue(sections[2] is DeckPopupSection.AppGrid)
         assertEquals(listOf("app_3"), (sections[2] as DeckPopupSection.AppGrid).items.map { it.itemId })
+    }
+
+    @Test
+    fun duplicateSortOrderTieBreaksByLabelMatchingDao() {
+        val sections = DeckPopupSectionReducer.buildOrderedSections(
+            listOf(
+                item("itm_a", DeckItemType.SHORTCUT, sortOrder = 0, label = "NAS"),
+                item("itm_z", DeckItemType.INTERNAL_WIDGET, sortOrder = 0, label = "Month Calendar"),
+                item("itm_b", DeckItemType.SHORTCUT, sortOrder = 1, label = "Pi-Hole"),
+            ),
+        )
+        assertEquals(2, sections.size)
+        assertTrue(sections[0] is DeckPopupSection.InternalWidget)
+        assertEquals("Month Calendar", (sections[0] as DeckPopupSection.InternalWidget).item.label)
+        assertTrue(sections[1] is DeckPopupSection.AppGrid)
+        assertEquals(listOf("NAS", "Pi-Hole"), (sections[1] as DeckPopupSection.AppGrid).items.map { it.label })
     }
 
     @Test

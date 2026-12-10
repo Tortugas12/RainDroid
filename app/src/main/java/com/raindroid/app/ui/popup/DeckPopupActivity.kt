@@ -149,6 +149,7 @@ private fun DeckPopupOverlay(
 
     val effectiveFolderId = folder?.folderId ?: folderId
     val sections = remember(items) { DeckPopupSectionReducer.buildOrderedSections(items) }
+    val hasSingleAppGrid = remember(sections) { sections.count { it is DeckPopupSection.AppGrid } <= 1 }
     val folderTint = Color(ColorMath.parseHex(folder?.tintHex ?: "#38BDF8"))
     val scope = rememberCoroutineScope()
 
@@ -181,7 +182,12 @@ private fun DeckPopupOverlay(
                 when (section) {
                     is DeckPopupSection.AppGrid -> {
                         val cols = (folder?.popupMaxColumns ?: 4).coerceIn(2, 5)
-                        val rows = FolderGridLayoutReducer.buildGrid(section.items, cols).chunked(cols)
+                        val gridItems = if (hasSingleAppGrid) {
+                            section.items
+                        } else {
+                            section.items.map { it.copy(gridSlot = -1) }
+                        }
+                        val rows = FolderGridLayoutReducer.buildGrid(gridItems, cols).chunked(cols)
                         rows.forEachIndexed { idx, row ->
                             if (idx > 0) Spacer(modifier = Modifier.height(8.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

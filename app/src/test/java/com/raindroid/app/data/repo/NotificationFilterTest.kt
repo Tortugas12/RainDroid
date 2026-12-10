@@ -92,4 +92,24 @@ class NotificationFilterTest {
         val groups = NotificationFilterEngine.groupByApp(filtered)
         assertEquals(listOf("com.high.app", "com.mid.app", "com.low.app"), groups.map { it.packageName })
     }
+
+    @Test
+    fun autoCancelFlagPreservedThroughFilterAndGroup() {
+        val items = listOf(
+            NotificationSummaryItem("k_auto", "com.chat.app", "Chat", "Alex", "Hi", 200L, isAutoCancel = true),
+            NotificationSummaryItem("k_keep", "com.mail.app", "Mail", "Receipt", "PDF", 100L, isAutoCancel = false),
+        )
+        val filtered = NotificationFilterEngine.apply(
+            rawItems = items,
+            privacyMode = true,
+            filterMode = NotificationFilterMode.ALLOW_ALL_EXCEPT_BLOCKED,
+            filterPackages = emptySet(),
+        )
+        assertTrue(filtered.first { it.key == "k_auto" }.isAutoCancel)
+        assertTrue(!filtered.first { it.key == "k_keep" }.isAutoCancel)
+
+        val groups = NotificationFilterEngine.groupByApp(filtered)
+        assertTrue(groups.first { it.packageName == "com.chat.app" }.latestItem.isAutoCancel)
+        assertTrue(!groups.first { it.packageName == "com.mail.app" }.latestItem.isAutoCancel)
+    }
 }

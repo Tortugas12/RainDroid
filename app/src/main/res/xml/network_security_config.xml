@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <!-- Cleartext HTTP permitted at transport layer so local LAN shortcuts (e.g. NAS, Pi-Hole on
+         arbitrary RFC1918 IPs or .local hosts) can fetch favicons. ShortcutIconStore enforces in
+         code that cleartext HTTP is ONLY used for private LAN hosts; public URLs always use HTTPS. -->
+    <base-config
+        cleartextTrafficPermitted="true"
+        tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>

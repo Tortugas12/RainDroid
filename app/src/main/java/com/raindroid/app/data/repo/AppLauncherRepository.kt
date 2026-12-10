@@ -124,11 +124,11 @@ object FolderGridLayoutReducer {
 
         val moving = grid[sourceSlot] ?: return items
         val displaced = grid[targetSlot]
-        grid[targetSlot] = moving.copy(gridSlot = targetSlot, sortOrder = targetSlot)
-        grid[sourceSlot] = displaced?.copy(gridSlot = sourceSlot, sortOrder = sourceSlot)
+        grid[targetSlot] = moving.copy(gridSlot = targetSlot)
+        grid[sourceSlot] = displaced?.copy(gridSlot = sourceSlot)
 
         return grid.mapIndexedNotNull { idx, entity ->
-            entity?.copy(gridSlot = idx, sortOrder = idx)
+            entity?.copy(gridSlot = idx)
         }
     }
 
@@ -139,7 +139,7 @@ object FolderGridLayoutReducer {
                 { it.sortOrder },
             ),
         ).mapIndexed { idx, entity ->
-            entity.copy(gridSlot = idx, sortOrder = idx)
+            entity.copy(gridSlot = idx)
         }
 }
 
@@ -252,7 +252,7 @@ class AppLauncherRepository(
             itemId = "itm_${UUID.randomUUID().toString().take(8)}",
             folderId = folderId,
             itemType = DeckItemType.APP.name,
-            sortOrder = existing.size,
+            sortOrder = nextSortOrder(existing),
             label = app.label,
             payloadJson = json.encodeToString(AppPayload(app.packageName, app.activityName)),
         )
@@ -273,7 +273,7 @@ class AppLauncherRepository(
             itemId = "itm_${UUID.randomUUID().toString().take(8)}",
             folderId = folderId,
             itemType = DeckItemType.SHORTCUT.name,
-            sortOrder = existing.size,
+            sortOrder = nextSortOrder(existing),
             label = label.trim().ifBlank { "Shortcut" },
             payloadJson = json.encodeToString(
                 ShortcutPayload(
@@ -326,7 +326,7 @@ class AppLauncherRepository(
             itemId = "itm_${UUID.randomUUID().toString().take(8)}",
             folderId = folderId,
             itemType = DeckItemType.INTERNAL_WIDGET.name,
-            sortOrder = existing.size,
+            sortOrder = nextSortOrder(existing),
             label = label.trim().ifBlank { moduleType.label },
             payloadJson = json.encodeToString(InternalWidgetPayload(moduleType = moduleType)),
         )
@@ -345,7 +345,7 @@ class AppLauncherRepository(
             itemId = "itm_${UUID.randomUUID().toString().take(8)}",
             folderId = folderId,
             itemType = DeckItemType.EXTERNAL_APPWIDGET_HOOK.name,
-            sortOrder = existing.size,
+            sortOrder = nextSortOrder(existing),
             label = label.trim().ifBlank { "3rd-Party Widget" },
             payloadJson = json.encodeToString(
                 com.raindroid.app.data.db.ExternalAppWidgetPayload(
@@ -372,6 +372,22 @@ class AppLauncherRepository(
         smartFolderDao.upsertItems(updatedSource + updatedTarget)
     }
 
+    private fun nextSortOrder(existing: List<DeckFolderItemEntity>): Int =
+        (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1
+
+    private fun mergeGridUpdatesWithNormalizedSortOrder(
+        allFolderItems: List<DeckFolderItemEntity>,
+        updatedAppItems: List<DeckFolderItemEntity>,
+    ): List<DeckFolderItemEntity> {
+        val updatedById = updatedAppItems.associateBy { it.itemId }
+        val merged = allFolderItems.map { original ->
+            updatedById[original.itemId]?.let { updated ->
+                original.copy(gridSlot = updated.gridSlot)
+            } ?: original
+        }
+        return FolderOrderReducer.reindexItems(merged)
+    }
+
     suspend fun moveItemToGridSlot(folderId: String, itemId: String, targetSlot: Int, columns: Int) {
         val current = smartFolderDao.getItemsForFolder(folderId)
         val appItems = current.filter { it.itemType == DeckItemType.APP.name || it.itemType == DeckItemType.SHORTCUT.name }
@@ -381,14 +397,14 @@ class AppLauncherRepository(
             targetSlot = targetSlot,
             columns = columns,
         )
-        smartFolderDao.upsertItems(updated)
+        smartFolderDao.upsertItems(mergeGridUpdatesWithNormalizedSortOrder(current, updated))
     }
 
     suspend fun compactFolderGrid(folderId: String) {
         val current = smartFolderDao.getItemsForFolder(folderId)
         val appItems = current.filter { it.itemType == DeckItemType.APP.name || it.itemType == DeckItemType.SHORTCUT.name }
         val compacted = FolderGridLayoutReducer.compactGrid(appItems)
-        smartFolderDao.upsertItems(compacted)
+        smartFolderDao.upsertItems(mergeGridUpdatesWithNormalizedSortOrder(current, compacted))
     }
 
     suspend fun deleteItem(itemId: String) {
@@ -399,6 +415,12 @@ class AppLauncherRepository(
             }
         }
         smartFolderDao.deleteItem(itemId)
+        if (existing != null) {
+            val remaining = smartFolderDao.getItemsForFolder(existing.folderId)
+            if (remaining.isNotEmpty()) {
+                smartFolderDao.upsertItems(FolderOrderReducer.reindexItems(remaining))
+            }
+        }
     }
 
     fun decodeAppPayload(payloadJson: String): AppPayload? =

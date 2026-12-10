@@ -74,6 +74,7 @@ import com.raindroid.app.data.db.SmartFolderEntity
 import com.raindroid.app.data.prefs.AppPreferencesSnapshot
 import com.raindroid.app.data.repo.CalendarEventItem
 import com.raindroid.app.data.repo.DeviceTelemetrySnapshot
+import com.raindroid.app.data.repo.NotificationAppGroup
 import com.raindroid.app.data.repo.NotificationFilterEngine
 import com.raindroid.app.data.repo.NotificationSummaryItem
 import com.raindroid.app.data.repo.WeatherSnapshot
@@ -552,7 +553,7 @@ private fun LiveTilePreviewContent(
         HorizontalAlignChoice.END -> Alignment.End
     }
     val verticalArrangement = when (activeModule) {
-        WidgetModuleType.CALENDAR, WidgetModuleType.NOTES -> Arrangement.Top
+        WidgetModuleType.CALENDAR, WidgetModuleType.NOTES, WidgetModuleType.NOTIFICATIONS -> Arrangement.Top
         else -> Arrangement.Center
     }
 
@@ -1097,6 +1098,12 @@ private fun LiveTilePreviewContent(
             }
             WidgetModuleType.NOTIFICATIONS -> {
                 val context = LocalContext.current
+                val notifCfg = remember(tile.customConfigJson) {
+                    TileConfigCodec.decodeNotifications(tile.customConfigJson)
+                }
+                val metrics = TileSizeClass.fromDimensions(slotWidthDp, slotHeightDp)
+                    .metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
+                val grid = metrics.computeAutoNotificationGrid(notifCfg.columnsOverride)
                 val groups = remember(liveData.notifications) {
                     NotificationFilterEngine.groupByApp(liveData.notifications)
                 }
@@ -1123,81 +1130,105 @@ private fun LiveTilePreviewContent(
                         )
                     }
                 } else {
-                    val maxSlots = (tile.colSpan * 2).coerceIn(2, 6)
-                    val hasOverflow = groups.size > maxSlots
-                    val visible = if (hasOverflow) groups.take((maxSlots - 1).coerceAtLeast(1)) else groups
+                    val capacity = grid.capacity.coerceAtLeast(1)
+                    val hasOverflow = groups.size > capacity
+                    val visible = if (hasOverflow) groups.take((capacity - 1).coerceAtLeast(1)) else groups
                     val overflowCount = (groups.size - visible.size).coerceAtLeast(0)
                     val badgeTextColor = Color(
                         ColorMath.ensureReadableText(0xFFFFFFFF.toInt(), appearance.accentArgb, minContrast = 4.5),
                     )
-                    Row(
+                    val cornerDp = (grid.slotSizeDp * 0.30f).coerceIn(10f, 18f).dp
+                    val slots: List<NotificationAppGroup?> = buildList {
+                        visible.forEach { add(it) }
+                        if (overflowCount > 0) add(null)
+                    }
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalAlignment = Alignment.Start,
                     ) {
-                        visible.forEach { group ->
-                            val iconBmp = remember(group.packageName) {
-                                WidgetBitmapMemory.renderAppIconBitmap(context, group.packageName, sizePx = 72)
-                            }
-                            Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(onSurface.copy(alpha = 0.10f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (iconBmp != null) {
-                                        Image(
-                                            bitmap = iconBmp.asImageBitmap(),
-                                            contentDescription = group.appLabel,
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(RoundedCornerShape(6.dp)),
-                                        )
-                                    } else {
-                                        Icon(
-                                            painter = painterResource(RainDroidIcons.Notifications),
-                                            contentDescription = group.appLabel,
-                                            tint = accent,
-                                            modifier = Modifier.size(15.dp),
-                                        )
+                        slots.chunked(grid.cols).forEach { rowSlots ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                rowSlots.forEach { group ->
+                                    Box(
+                                        modifier = Modifier.weight(1f),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (group != null) {
+                                            val iconBmp = remember(group.packageName) {
+                                                WidgetBitmapMemory.renderAppIconBitmap(context, group.packageName, sizePx = 72)
+                                            }
+                                            Box(
+                                                modifier = Modifier.size(grid.slotSizeDp.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(grid.slotSizeDp.dp)
+                                                        .clip(RoundedCornerShape(cornerDp))
+                                                        .background(onSurface.copy(alpha = 0.10f)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    if (iconBmp != null && !iconBmp.isRecycled) {
+                                                        Image(
+                                                            bitmap = iconBmp.asImageBitmap(),
+                                                            contentDescription = group.appLabel,
+                                                            modifier = Modifier
+                                                                .size(grid.iconSizeDp.dp)
+                                                                .clip(RoundedCornerShape((grid.slotSizeDp * 0.20f).coerceIn(6f, 12f).dp)),
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            painter = painterResource(RainDroidIcons.Notifications),
+                                                            contentDescription = group.appLabel,
+                                                            tint = accent,
+                                                            modifier = Modifier.size((grid.iconSizeDp * 0.65f).dp),
+                                                        )
+                                                    }
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .clip(RoundedCornerShape(9.dp))
+                                                        .background(accent)
+                                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                                ) {
+                                                    Text(
+                                                        text = NotificationFilterEngine.formatBadgeCount(group.count),
+                                                        color = badgeTextColor,
+                                                        fontFamily = family,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = grid.badgeTextSp.sp,
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(grid.slotSizeDp.dp)
+                                                    .clip(RoundedCornerShape(cornerDp))
+                                                    .background(accent.copy(alpha = 0.22f)),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = "+$overflowCount",
+                                                    color = onSurface,
+                                                    fontFamily = family,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = (grid.badgeTextSp + 1f).sp,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(accent)
-                                        .padding(horizontal = 4.dp, vertical = 1.dp),
-                                ) {
-                                    Text(
-                                        text = NotificationFilterEngine.formatBadgeCount(group.count),
-                                        color = badgeTextColor,
-                                        fontFamily = family,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 8.sp,
-                                        maxLines = 1,
-                                    )
+                                repeat((grid.cols - rowSlots.size).coerceAtLeast(0)) {
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
-                            }
-                        }
-                        if (overflowCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(accent.copy(alpha = 0.22f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "+$overflowCount",
-                                    color = onSurface,
-                                    fontFamily = family,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp,
-                                    maxLines = 1,
-                                )
                             }
                         }
                     }
@@ -1368,7 +1399,7 @@ private fun LiveTilePreviewContent(
                     val metrics = TileSizeClass.fromDimensions(slotWidthDp, slotHeightDp)
                         .metrics(appearance.density.paddingDp.toFloat(), appearance.borderWidthDp > 0f)
                     val showLabels = dockCfg.showAppLabels && metrics.innerHeightDp >= 88f
-                    val autoGrid = metrics.computeAutoDockGrid(showLabels)
+                    val autoGrid = metrics.computeAutoDockGrid(showLabels, dockCfg.columnsOverride)
                     val visibleItems = launchableItems.take(autoGrid.capacity)
                     val gridRows = visibleItems.chunked(autoGrid.cols)
                     val tileSizeDp = autoGrid.tileSizeDp.coerceIn(28f, 44f)

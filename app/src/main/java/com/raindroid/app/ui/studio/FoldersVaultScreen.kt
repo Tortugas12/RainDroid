@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +78,7 @@ import com.raindroid.app.data.repo.FolderGridLayoutReducer
 import com.raindroid.app.data.repo.InstalledAppInfo
 import com.raindroid.app.di.AppContainer
 import com.raindroid.app.ui.popup.DeckPopupActivity
+import com.raindroid.app.ui.popup.ThirdPartyWidgetPickerDialog
 import com.raindroid.app.widget.WidgetBitmapMemory
 import com.raindroid.app.widget.WidgetModuleType
 import kotlinx.coroutines.launch
@@ -106,13 +108,22 @@ fun FoldersVaultScreen(
     var addShortcutFolderId by remember { mutableStateOf<String?>(null) }
     var editingShortcutItem by remember { mutableStateOf<DeckFolderItemEntity?>(null) }
 
-    var pendingEmbedFolderId by remember { mutableStateOf<String?>(null) }
-    var pendingEmbedWidgetId by remember { androidx.compose.runtime.mutableIntStateOf(-1) }
+    var widgetPickerFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingEmbedFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingEmbedWidgetId by rememberSaveable { mutableIntStateOf(-1) }
+    var pendingEmbedProvider by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun clearPendingEmbed() {
+        pendingEmbedFolderId = null
+        pendingEmbedWidgetId = -1
+        pendingEmbedProvider = null
+    }
 
     fun finalizeEmbeddedWidget(folderId: String, appWidgetId: Int) {
         val info = container.thirdPartyWidgetHostManager.getAppWidgetInfo(appWidgetId)
         if (info == null) {
             container.thirdPartyWidgetHostManager.deleteAppWidgetId(appWidgetId)
+            clearPendingEmbed()
             return
         }
         val label = container.thirdPartyWidgetHostManager.loadProviderLabel(info)
@@ -127,8 +138,7 @@ fun FoldersVaultScreen(
             container.widgetSyncCoordinator.requestRefresh("external_widget_embedded")
             android.widget.Toast.makeText(context, "Embedded $label into Smart Folder", android.widget.Toast.LENGTH_SHORT).show()
         }
-        pendingEmbedFolderId = null
-        pendingEmbedWidgetId = -1
+        clearPendingEmbed()
     }
 
     val widgetConfigureLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -140,9 +150,24 @@ fun FoldersVaultScreen(
             finalizeEmbeddedWidget(fId, wId)
         } else if (wId >= 0) {
             container.thirdPartyWidgetHostManager.deleteAppWidgetId(wId)
-            pendingEmbedFolderId = null
-            pendingEmbedWidgetId = -1
+            clearPendingEmbed()
         }
+    }
+
+    fun continueAfterBind(folderId: String, appWidgetId: Int, info: android.appwidget.AppWidgetProviderInfo?) {
+        val resolved = info
+            ?: container.thirdPartyWidgetHostManager.getAppWidgetInfo(appWidgetId)
+            ?: pendingEmbedProvider?.let(android.content.ComponentName::unflattenFromString)
+                ?.let(container.thirdPartyWidgetHostManager::findProvider)
+        if (resolved != null && container.thirdPartyWidgetHostManager.requiresConfiguration(resolved)) {
+            val cfgIntent = container.thirdPartyWidgetHostManager.createConfigureIntent(appWidgetId, resolved)
+            if (cfgIntent != null) {
+                runCatching { widgetConfigureLauncher.launch(cfgIntent) }
+                    .onFailure { finalizeEmbeddedWidget(folderId, appWidgetId) }
+                return
+            }
+        }
+        finalizeEmbeddedWidget(folderId, appWidgetId)
     }
 
     val widgetBindLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -151,68 +176,16 @@ fun FoldersVaultScreen(
         val fId = pendingEmbedFolderId
         val wId = pendingEmbedWidgetId
         if (result.resultCode == android.app.Activity.RESULT_OK && fId != null && wId >= 0) {
-            val info = container.thirdPartyWidgetHostManager.getAppWidgetInfo(wId)
-            val cfgIntent = info?.let { container.thirdPartyWidgetHostManager.createConfigureIntent(wId, it) }
-            if (cfgIntent != null) {
-                runCatching { widgetConfigureLauncher.launch(cfgIntent) }
-                    .onFailure { finalizeEmbeddedWidget(fId, wId) }
-            } else {
-                finalizeEmbeddedWidget(fId, wId)
-            }
-        } else if (wId >= 0) {
-            container.thirdPartyWidgetHostManager.deleteAppWidgetId(wId)
-            pendingEmbedFolderId = null
-            pendingEmbedWidgetId = -1
-        }
-    }
-
-    val widgetPickLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        val fId = pendingEmbedFolderId
-        val wId = result.data?.getIntExtra(
-            android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID,
-            pendingEmbedWidgetId,
-        ) ?: pendingEmbedWidgetId
-        if (result.resultCode == android.app.Activity.RESULT_OK && fId != null && wId >= 0) {
-            val info = container.thirdPartyWidgetHostManager.getAppWidgetInfo(wId)
-            if (info != null) {
-                val bindIntent = container.thirdPartyWidgetHostManager.bindIfAllowedOrCreateIntent(wId, info.provider)
-                if (bindIntent != null) {
-                    widgetBindLauncher.launch(bindIntent)
-                } else {
-                    val cfgIntent = container.thirdPartyWidgetHostManager.createConfigureIntent(wId, info)
-                    if (cfgIntent != null) {
-                        runCatching { widgetConfigureLauncher.launch(cfgIntent) }
-                            .onFailure { finalizeEmbeddedWidget(fId, wId) }
-                    } else {
-                        finalizeEmbeddedWidget(fId, wId)
-                    }
-                }
-            } else {
-                container.thirdPartyWidgetHostManager.deleteAppWidgetId(wId)
-                pendingEmbedFolderId = null
-                pendingEmbedWidgetId = -1
-            }
-        } else if (wId >= 0) {
-            container.thirdPartyWidgetHostManager.deleteAppWidgetId(wId)
-            pendingEmbedFolderId = null
-            pendingEmbedWidgetId = -1
+            continueAfterBind(fId, wId, null)
+        } else {
+            if (wId >= 0) container.thirdPartyWidgetHostManager.deleteAppWidgetId(wId)
+            clearPendingEmbed()
+            android.widget.Toast.makeText(context, "Widget binding was canceled or denied.", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
     fun launchEmbedThirdPartyWidget(folderId: String) {
-        val allocatedId = container.thirdPartyWidgetHostManager.allocateAppWidgetId()
-        pendingEmbedFolderId = folderId
-        pendingEmbedWidgetId = allocatedId
-        runCatching {
-            widgetPickLauncher.launch(container.thirdPartyWidgetHostManager.createPickIntent(allocatedId))
-        }.onFailure {
-            container.thirdPartyWidgetHostManager.deleteAppWidgetId(allocatedId)
-            pendingEmbedFolderId = null
-            pendingEmbedWidgetId = -1
-            android.widget.Toast.makeText(context, "Unable to open Android widget picker", android.widget.Toast.LENGTH_SHORT).show()
-        }
+        widgetPickerFolderId = folderId
     }
 
     val columns = if (isWideScreen) 2 else 1
@@ -359,6 +332,7 @@ fun FoldersVaultScreen(
                                     container.widgetSyncCoordinator.requestRefresh("folder_item_moved")
                                 }
                             },
+                            onEditShortcut = { editingShortcutItem = it },
                             onDeleteItem = { itemId ->
                                 scope.launch {
                                     fItems.firstOrNull { it.itemId == itemId }?.let { removing ->
@@ -739,6 +713,30 @@ fun FoldersVaultScreen(
             onDismiss = { arrangeGridFolder = null },
         )
     }
+
+    widgetPickerFolderId?.let { fId ->
+        ThirdPartyWidgetPickerDialog(
+            container = container,
+            onDismiss = { widgetPickerFolderId = null },
+            onSelectProvider = { info ->
+                widgetPickerFolderId = null
+                val allocatedId = container.thirdPartyWidgetHostManager.allocateAppWidgetId()
+                pendingEmbedFolderId = fId
+                pendingEmbedWidgetId = allocatedId
+                pendingEmbedProvider = info.provider.flattenToString()
+                val bindIntent = container.thirdPartyWidgetHostManager.bindIfAllowedOrCreateIntent(allocatedId, info)
+                if (bindIntent != null) {
+                    runCatching { widgetBindLauncher.launch(bindIntent) }.onFailure {
+                        container.thirdPartyWidgetHostManager.deleteAppWidgetId(allocatedId)
+                        clearPendingEmbed()
+                        android.widget.Toast.makeText(context, "Unable to bind 3rd-party widget.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    continueAfterBind(fId, allocatedId, info)
+                }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -754,6 +752,7 @@ private fun SmartFolderVaultCard(
     onMoveItemUp: (Int) -> Unit,
     onMoveItemDown: (Int) -> Unit,
     onMoveItemToFolder: (String, String) -> Unit,
+    onEditShortcut: (DeckFolderItemEntity) -> Unit,
     onDeleteItem: (String) -> Unit,
     onDeleteFolder: () -> Unit,
 ) {
@@ -843,6 +842,11 @@ private fun SmartFolderVaultCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (item.itemType == DeckItemType.SHORTCUT.name) {
+                        IconButton(onClick = { onEditShortcut(item) }, modifier = Modifier.size(26.dp)) {
+                            Icon(painter = painterResource(RainDroidIcons.Edit), contentDescription = "Edit shortcut", modifier = Modifier.size(14.dp))
+                        }
+                    }
                     IconButton(onClick = { onMoveItemUp(idx) }, modifier = Modifier.size(26.dp)) {
                         Icon(painter = painterResource(RainDroidIcons.ArrowUp), contentDescription = "Move up", modifier = Modifier.size(14.dp))
                     }

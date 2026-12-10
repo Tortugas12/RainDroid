@@ -303,16 +303,16 @@ open class RainDroidGlanceWidget(
         }
 
         val appIcons = LinkedHashMap<String, Bitmap>()
-        packagesToLoadIcons.take(24).forEach { pkg ->
+        packagesToLoadIcons.take(16).forEach { pkg ->
             WidgetBitmapMemory.renderAppIconBitmap(context, pkg, sizePx = 96)?.let { bmp ->
-                appIcons[pkg] = bmp
+                if (!bmp.isRecycled) appIcons[pkg] = bmp
             }
         }
 
         val shortcutIcons = LinkedHashMap<String, Bitmap>()
-        shortcutIconPaths.entries.take(16).forEach { (itemId, path) ->
+        shortcutIconPaths.entries.take(12).forEach { (itemId, path) ->
             WidgetBitmapMemory.loadShortcutIconBitmap(path, sizePx = 96)?.let { bmp ->
-                shortcutIcons[itemId] = bmp
+                if (!bmp.isRecycled) shortcutIcons[itemId] = bmp
             }
         }
 
@@ -530,10 +530,10 @@ open class RainDroidGlanceWidget(
                         if (pkg.isNotBlank()) neededPackages += pkg
                     }
                 }
-                neededPackages.take(24).forEach { pkg ->
+                neededPackages.take(16).forEach { pkg ->
                     if (pkg !in extra) {
                         WidgetBitmapMemory.renderAppIconBitmap(context, pkg, sizePx = 96)?.let { bmp ->
-                            extra[pkg] = bmp
+                            if (!bmp.isRecycled) extra[pkg] = bmp
                         }
                     }
                 }
@@ -552,9 +552,9 @@ open class RainDroidGlanceWidget(
                             }
                         }
                     }
-                neededShortcuts.entries.take(16).forEach { (itemId, path) ->
+                neededShortcuts.entries.take(12).forEach { (itemId, path) ->
                     WidgetBitmapMemory.loadShortcutIconBitmap(path, sizePx = 96)?.let { bmp ->
-                        extra[itemId] = bmp
+                        if (!bmp.isRecycled) extra[itemId] = bmp
                     }
                 }
                 extra
@@ -1019,17 +1019,21 @@ private fun RenderSingleModule(
                 modifier = modifier,
             )
         }
-        WidgetModuleType.NOTIFICATIONS -> NotificationsGlanceTile(
-            appearance = appearance,
-            notifications = snapshot.notifications,
-            listenerConnected = snapshot.notificationListenerConnected,
-            appWidgetId = snapshot.config.appWidgetId,
-            tileId = tile.id,
-            sizeClass = sizeClass,
-            appIcons = snapshot.bitmaps.appIcons,
-            appContext = snapshot.appContext,
-            modifier = modifier,
-        )
+        WidgetModuleType.NOTIFICATIONS -> {
+            val notifCfg = TileConfigCodec.decodeNotifications(tile.customConfigJson)
+            NotificationsGlanceTile(
+                appearance = appearance,
+                notifications = snapshot.notifications,
+                listenerConnected = snapshot.notificationListenerConnected,
+                appWidgetId = snapshot.config.appWidgetId,
+                tileId = tile.id,
+                sizeClass = sizeClass,
+                notificationsConfig = notifCfg,
+                appIcons = snapshot.bitmaps.appIcons,
+                appContext = snapshot.appContext,
+                modifier = modifier,
+            )
+        }
         WidgetModuleType.NOTES -> {
             val filtered = if (tile.noteIds.isNotEmpty()) {
                 snapshot.notes.filter { it.id in tile.noteIds }

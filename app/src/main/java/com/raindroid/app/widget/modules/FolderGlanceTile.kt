@@ -254,7 +254,7 @@ fun FolderGlanceTile(
     }
 
     val showLabels = dockConfig.showAppLabels && metrics.innerHeightDp >= 88f
-    val autoGrid = metrics.computeAutoDockGrid(showLabels)
+    val autoGrid = metrics.computeAutoDockGrid(showLabels, dockConfig.columnsOverride)
     val visibleItems = launchableItems.take(autoGrid.capacity)
     val itemRows = visibleItems.chunked(autoGrid.cols)
     val tileSizeDp = autoGrid.tileSizeDp

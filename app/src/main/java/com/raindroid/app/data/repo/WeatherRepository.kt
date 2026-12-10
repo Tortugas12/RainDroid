@@ -248,23 +248,23 @@ class WeatherRepository(
         val dto = json.decodeFromString<OpenMeteoResponse>(rawBody)
         val current = dto.current ?: throw IllegalArgumentException("Missing 'current' weather block")
         val dailyDto = dto.daily
-        val daysCount = if (dailyDto != null) {
-            minOf(
+        val dailyList = if (dailyDto != null) {
+            val daysCount = minOf(
                 dailyDto.time.size,
                 dailyDto.weatherCode.size,
                 dailyDto.temperatureMax.size,
                 dailyDto.temperatureMin.size,
             )
+            (0 until daysCount).map { idx ->
+                DailyForecastDay(
+                    dateIso = dailyDto.time[idx],
+                    weatherCode = dailyDto.weatherCode[idx],
+                    maxTempC = dailyDto.temperatureMax[idx],
+                    minTempC = dailyDto.temperatureMin[idx],
+                )
+            }
         } else {
-            0
-        }
-        val dailyList = (0 until daysCount).map { idx ->
-            DailyForecastDay(
-                dateIso = dailyDto!!.time[idx],
-                weatherCode = dailyDto.weatherCode[idx],
-                maxTempC = dailyDto.temperatureMax[idx],
-                minTempC = dailyDto.temperatureMin[idx],
-            )
+            emptyList()
         }
         return WeatherSnapshot(
             locationLabel = locationLabel,

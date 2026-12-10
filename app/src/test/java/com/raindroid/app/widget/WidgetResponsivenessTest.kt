@@ -108,4 +108,25 @@ class WidgetResponsivenessTest {
         assertTrue(tall3x3.rows >= 2)
         assertEquals(tall3x3.cols * tall3x3.rows, tall3x3.capacity)
     }
+
+    @Test
+    fun dockAndNotificationGridsHonorColumnsOverrideAndMatchTileSize() {
+        val metrics = TileSizeClass.fromDimensions(240f, 180f).metrics()
+        val dockGrid = metrics.computeAutoDockGrid(showLabels = false, columnsOverride = 3)
+        val notifGrid = metrics.computeAutoNotificationGrid(columnsOverride = 3)
+
+        assertEquals(3, dockGrid.cols)
+        assertEquals(3, notifGrid.cols)
+        assertEquals(2, metrics.computeAutoDockGrid(showLabels = false, columnsOverride = 1).cols)
+        assertEquals(6, metrics.computeAutoNotificationGrid(columnsOverride = 9).cols)
+
+        val sameAvailNotif = TileMetrics(
+            slotWidthDp = metrics.slotWidthDp,
+            slotHeightDp = metrics.slotHeightDp,
+            innerWidthDp = metrics.innerWidthDp - dockGrid.pillWidthDp - 6f - 14f,
+            innerHeightDp = metrics.innerHeightDp - 14f,
+            scaleFactor = metrics.scaleFactor,
+        ).computeAutoNotificationGrid(columnsOverride = 3)
+        assertEquals(dockGrid.tileSizeDp, sameAvailNotif.slotSizeDp, 0.01f)
+    }
 }

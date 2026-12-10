@@ -1,11 +1,15 @@
 package com.raindroid.app.ui.canvas
 
+import android.app.Activity
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,10 +54,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.raindroid.app.core.design.BuiltInSkinPacks
 import com.raindroid.app.core.design.RainDroidIcons
+import com.raindroid.app.data.db.DeckFolderItemEntity
+import com.raindroid.app.data.db.DeckItemType
 import com.raindroid.app.data.prefs.AppPreferencesSnapshot
 import com.raindroid.app.data.repo.InstalledAppInfo
 import com.raindroid.app.data.repo.WeatherSnapshot
 import com.raindroid.app.di.AppContainer
+import com.raindroid.app.ui.popup.ThirdPartyWidgetPickerDialog
+import com.raindroid.app.ui.studio.ShortcutEditorDialog
 import com.raindroid.app.widget.FullDeckReceiver
 import com.raindroid.app.widget.GridLayoutReducer
 import com.raindroid.app.widget.GridTileSpec
@@ -90,6 +98,83 @@ fun DashboardStudioScreen(
     var installedApps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
     var appsLoading by remember { mutableStateOf(true) }
     var isCanvasManipulating by remember { mutableStateOf(false) }
+    var addShortcutFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingShortcutItem by remember { mutableStateOf<DeckFolderItemEntity?>(null) }
+    var widgetPickerFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingEmbedFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingEmbedWidgetId by rememberSaveable { mutableIntStateOf(-1) }
+    var pendingEmbedProvider by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun clearPendingEmbed() {
+        pendingEmbedFolderId = null
+        pendingEmbedWidgetId = -1
+        pendingEmbedProvider = null
+    }
+
+    fun finalizeEmbeddedWidget(folderId: String, appWidgetId: Int) {
+        val info = container.thirdPartyWidgetHostManager.getAppWidgetInfo(appWidgetId)
+        if (info == null) {
+            container.thirdPartyWidgetHostManager.deleteAppWidgetId(appWidgetId)
+            clearPendingEmbed()
+            return
+        }
+        val label = container.thirdPartyWidgetHostManager.loadProviderLabel(info)
+        val component = info.provider.flattenToString()
+        scope.launch {
+            container.appLauncherRepository.addExternalWidgetToFolder(
+                folderId = folderId,
+                label = label,
+                hostWidgetId = appWidgetId,
+                providerComponent = component,
+            )
+            container.widgetSyncCoordinator.requestRefresh("studio_external_widget_embedded")
+            Toast.makeText(context, "Embedded $label into Smart Folder", Toast.LENGTH_SHORT).show()
+        }
+        clearPendingEmbed()
+    }
+
+    val widgetConfigureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val fId = pendingEmbedFolderId
+        val wId = pendingEmbedWidgetId
+        if (result.resultCode == Activity.RESULT_OK && fId != null && wId >= 0) {
+            finalizeEmbeddedWidget(fId, wId)
+        } else if (wId >= 0) {
+            container.thirdPartyWidgetHostManager.deleteAppWidgetId(wId)
+            clearPendingEmbed()
+        }
+    }
+
+    fun continueAfterBind(folderId: String, appWidgetId: Int, info: AppWidgetProviderInfo?) {
+        val resolved = info
+            ?: container.thirdPartyWidgetHostManager.getAppWidgetInfo(appWidgetId)
+            ?: pendingEmbedProvider?.let(ComponentName::unflattenFromString)
+                ?.let(container.thirdPartyWidgetHostManager::findProvider)
+        if (resolved != null && container.thirdPartyWidgetHostManager.requiresConfiguration(resolved)) {
+            val cfgIntent = container.thirdPartyWidgetHostManager.createConfigureIntent(appWidgetId, resolved)
+            if (cfgIntent != null) {
+                runCatching { widgetConfigureLauncher.launch(cfgIntent) }
+                    .onFailure { finalizeEmbeddedWidget(folderId, appWidgetId) }
+                return
+            }
+        }
+        finalizeEmbeddedWidget(folderId, appWidgetId)
+    }
+
+    val widgetBindLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val fId = pendingEmbedFolderId
+        val wId = pendingEmbedWidgetId
+        if (result.resultCode == Activity.RESULT_OK && fId != null && wId >= 0) {
+            continueAfterBind(fId, wId, null)
+        } else {
+            if (wId >= 0) container.thirdPartyWidgetHostManager.deleteAppWidgetId(wId)
+            clearPendingEmbed()
+            Toast.makeText(context, "Widget binding was canceled or denied.", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val prefs by container.preferencesRepository.preferencesFlow.collectAsState(initial = AppPreferencesSnapshot())
     val mediaTrack by container.mediaPlaybackController.state.collectAsState()
@@ -207,9 +292,39 @@ fun DashboardStudioScreen(
                                         dashboardConfig = cfg.copy(canvasSpec = GridLayoutReducer.updateTileCustomConfig(cfg.canvasSpec, tileId, null, created.folderId, true))
                                     }
                                 },
-                                onAddAppToFolder = { fId, app -> scope.launch { container.appLauncherRepository.addAppToFolder(fId, app) } },
-                                onReorderFolderItem = { fId, from, to -> scope.launch { container.appLauncherRepository.reorderFolderItems(fId, from, to) } },
-                                onRemoveFolderItem = { itemId -> scope.launch { container.appLauncherRepository.deleteItem(itemId) } },
+                                onAddAppToFolder = { fId, app ->
+                                    scope.launch {
+                                        container.appLauncherRepository.addAppToFolder(fId, app)
+                                        container.widgetSyncCoordinator.requestRefresh("studio_folder_app_added")
+                                    }
+                                },
+                                onAddShortcutToFolder = { fId -> addShortcutFolderId = fId },
+                                onEditShortcut = { item -> editingShortcutItem = item },
+                                onAddInternalWidgetToFolder = { fId, module ->
+                                    scope.launch {
+                                        container.appLauncherRepository.addInternalWidgetToFolder(fId, module.label, module)
+                                        container.widgetSyncCoordinator.requestRefresh("studio_folder_widget_added")
+                                    }
+                                },
+                                onEmbedThirdPartyWidget = { fId -> widgetPickerFolderId = fId },
+                                onReorderFolderItem = { fId, from, to ->
+                                    scope.launch {
+                                        container.appLauncherRepository.reorderFolderItems(fId, from, to)
+                                        container.widgetSyncCoordinator.requestRefresh("studio_folder_reordered")
+                                    }
+                                },
+                                onRemoveFolderItem = { itemId ->
+                                    scope.launch {
+                                        allFolderItems.firstOrNull { it.itemId == itemId }?.let { removing ->
+                                            if (removing.itemType == DeckItemType.EXTERNAL_APPWIDGET_HOOK.name) {
+                                                container.appLauncherRepository.decodeExternalWidgetPayload(removing.payloadJson)
+                                                    ?.let { container.thirdPartyWidgetHostManager.deleteAppWidgetId(it.hostWidgetId) }
+                                            }
+                                        }
+                                        container.appLauncherRepository.deleteItem(itemId)
+                                        container.widgetSyncCoordinator.requestRefresh("studio_folder_item_removed")
+                                    }
+                                },
                             )
                         }
                     }
@@ -257,6 +372,76 @@ fun DashboardStudioScreen(
                 dashboardConfig = cfg.copy(themeTokens = tokens)
                 if (!presetName.isNullOrBlank()) scope.launch { container.widgetConfigRepository.saveCustomPreset(presetName, tokens, cfg.containerSurfaceStyle) }
                 customThemeDialogOpen = false
+            },
+        )
+    }
+
+    addShortcutFolderId?.let { fId ->
+        ShortcutEditorDialog(
+            onDismiss = { addShortcutFolderId = null },
+            onSave = { label, uri, iconName, tintHex, customIconPath ->
+                scope.launch {
+                    container.appLauncherRepository.addShortcutToFolder(
+                        folderId = fId,
+                        label = label,
+                        uriOrIntent = uri,
+                        iconName = iconName,
+                        tintHex = tintHex,
+                        customIconPath = customIconPath,
+                    )
+                    container.widgetSyncCoordinator.requestRefresh("studio_shortcut_added")
+                }
+                addShortcutFolderId = null
+            },
+        )
+    }
+
+    editingShortcutItem?.let { item ->
+        val existingPayload = container.appLauncherRepository.decodeShortcutPayload(item.payloadJson)
+        ShortcutEditorDialog(
+            initialLabel = item.label,
+            initialUri = existingPayload?.uriOrIntent ?: "https://",
+            initialIconName = existingPayload?.iconName ?: "shortcut",
+            initialTintHex = existingPayload?.tintHex ?: "#38BDF8",
+            initialCustomIconPath = existingPayload?.customIconPath,
+            onDismiss = { editingShortcutItem = null },
+            onSave = { label, uri, iconName, tintHex, customIconPath ->
+                scope.launch {
+                    container.appLauncherRepository.updateShortcutItem(
+                        itemId = item.itemId,
+                        label = label,
+                        uriOrIntent = uri,
+                        iconName = iconName,
+                        tintHex = tintHex,
+                        customIconPath = customIconPath,
+                    )
+                    container.widgetSyncCoordinator.requestRefresh("studio_shortcut_updated")
+                }
+                editingShortcutItem = null
+            },
+        )
+    }
+
+    widgetPickerFolderId?.let { fId ->
+        ThirdPartyWidgetPickerDialog(
+            container = container,
+            onDismiss = { widgetPickerFolderId = null },
+            onSelectProvider = { info ->
+                widgetPickerFolderId = null
+                val allocatedId = container.thirdPartyWidgetHostManager.allocateAppWidgetId()
+                pendingEmbedFolderId = fId
+                pendingEmbedWidgetId = allocatedId
+                pendingEmbedProvider = info.provider.flattenToString()
+                val bindIntent = container.thirdPartyWidgetHostManager.bindIfAllowedOrCreateIntent(allocatedId, info)
+                if (bindIntent != null) {
+                    runCatching { widgetBindLauncher.launch(bindIntent) }.onFailure {
+                        container.thirdPartyWidgetHostManager.deleteAppWidgetId(allocatedId)
+                        clearPendingEmbed()
+                        Toast.makeText(context, "Unable to bind 3rd-party widget.", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    continueAfterBind(fId, allocatedId, info)
+                }
             },
         )
     }

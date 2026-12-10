@@ -101,6 +101,11 @@ class RainNotificationListenerService : NotificationListenerService() {
         syncNotificationsNow()
     }
 
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) {
+        super.onNotificationRankingUpdate(rankingMap)
+        syncNotificationsNow(rankingMap)
+    }
+
     fun refreshActiveSessions() {
         val manager = mediaSessionManager ?: (getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager)
         val component = ComponentName(this, RainNotificationListenerService::class.java)
@@ -114,11 +119,12 @@ class RainNotificationListenerService : NotificationListenerService() {
         container.activeMediaSessionRegistry.updateActiveControllers(controllers)
     }
 
-    private fun syncNotificationsNow() {
+    private fun syncNotificationsNow(explicitRanking: RankingMap? = null) {
         val container = appContainerOrNull() ?: return
         val active = runCatching { activeNotifications }.getOrNull()
+        val ranking = explicitRanking ?: runCatching { currentRanking }.getOrNull()
         container.activeMediaSessionRegistry.syncFromNotifications(active)
-        container.notificationSummaryRepository.onActiveNotificationsUpdated(active)
+        container.notificationSummaryRepository.onActiveNotificationsUpdated(active, ranking)
     }
 
     private fun cleanupListener() {

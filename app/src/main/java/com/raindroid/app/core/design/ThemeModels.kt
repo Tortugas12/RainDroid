@@ -189,22 +189,24 @@ data class CardStyleOverride(
             borderWidthDp != null ||
             cornerRadiusDp != null ||
             fontFamily != null ||
-            showHeaderOverride != null ||
             showIconsOverride != null ||
             densityOverride != null ||
-            showHeader ||
             !showIcons ||
             density != DensityChoice.STANDARD
 
     fun clearedVisualOverrides(): CardStyleOverride? {
         val keepLayoutPrefs =
             customTitle != null ||
+                showHeaderOverride != null ||
+                showHeader ||
                 textScale != null ||
                 meterStyle != null ||
                 horizontalAlignment != HorizontalAlignChoice.START
         return if (keepLayoutPrefs) {
             CardStyleOverride(
                 customTitle = customTitle,
+                showHeaderOverride = showHeaderOverride,
+                showHeader = showHeader,
                 textScale = textScale,
                 meterStyle = meterStyle,
                 horizontalAlignment = horizontalAlignment,

@@ -170,7 +170,7 @@ private fun NotificationGroupCard(
         enableDismissFromStartToEnd = group.hasClearable,
         enableDismissFromEndToStart = group.hasClearable,
         onDismiss = { onDismissGroup() },
-        backgroundContent = { SwipeClearBackground(direction = groupDismissState.dismissDirection) },
+        backgroundContent = { SwipeClearBackground(direction = groupDismissState.dismissDirection, cornerRadiusDp = 16.dp) },
     ) {
         RainCard(surfaceStyle = SurfaceStyle.SOLID_CARD, contentPadding = 12.dp) {
             Row(
@@ -210,28 +210,33 @@ private fun NotificationGroupCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(
-                            text = group.appLabel,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = NotificationFilterEngine.formatBadgeCount(group.count),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                text = group.appLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                            ) {
+                                Text(
+                                    text = NotificationFilterEngine.formatBadgeCount(group.count),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.weight(1f))
                         Text(
                             text = Instant.ofEpochMilli(group.latestPostTimeEpochMs)
                                 .atZone(ZoneId.systemDefault())
@@ -299,7 +304,7 @@ private fun NotificationChildRow(
         enableDismissFromStartToEnd = item.isClearable,
         enableDismissFromEndToStart = item.isClearable,
         onDismiss = { onDismiss() },
-        backgroundContent = { SwipeClearBackground(direction = itemDismissState.dismissDirection) },
+        backgroundContent = { SwipeClearBackground(direction = itemDismissState.dismissDirection, cornerRadiusDp = 8.dp) },
     ) {
         Column(
             modifier = Modifier
@@ -344,7 +349,14 @@ private fun NotificationChildRow(
 }
 
 @Composable
-private fun SwipeClearBackground(direction: SwipeToDismissBoxValue) {
+private fun SwipeClearBackground(
+    direction: SwipeToDismissBoxValue,
+    cornerRadiusDp: androidx.compose.ui.unit.Dp = 16.dp,
+) {
+    if (direction == SwipeToDismissBoxValue.Settled) {
+        Box(modifier = Modifier.fillMaxSize())
+        return
+    }
     val alignment = when (direction) {
         SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
         else -> Alignment.CenterEnd
@@ -352,7 +364,7 @@ private fun SwipeClearBackground(direction: SwipeToDismissBoxValue) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(cornerRadiusDp))
             .background(MaterialTheme.colorScheme.errorContainer)
             .padding(horizontal = 16.dp),
         contentAlignment = alignment,

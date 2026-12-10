@@ -73,4 +73,46 @@ class NotificationsGlanceTileTest {
         assertTrue(compact.capacity >= 1)
         assertTrue(wide.capacity > compact.capacity)
     }
+
+    @Test
+    fun rendersTopAlignedAllCaughtUpWhenEmpty() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(240.dp, 140.dp))
+        provideComposable {
+            NotificationsGlanceTile(
+                appearance = appearance,
+                notifications = emptyList(),
+                listenerConnected = true,
+                appWidgetId = 0,
+                tileId = "notif_empty",
+                sizeClass = TileSizeClass.fromDimensions(240f, 140f),
+            )
+        }
+        onNode(hasText("All caught up")).assertExists()
+    }
+
+    @Test
+    fun respectsExplicitColumnsOverrideInNotificationsTile() = runGlanceAppWidgetUnitTest {
+        setAppWidgetSize(DpSize(240.dp, 140.dp))
+        val items = listOf(
+            NotificationSummaryItem("k1a", "com.app.1", "App 1", "Title 1a", "Body 1a", 500L),
+            NotificationSummaryItem("k1b", "com.app.1", "App 1", "Title 1b", "Body 1b", 400L),
+            NotificationSummaryItem("k2", "com.app.2", "App 2", "Title 2", "Body 2", 300L),
+            NotificationSummaryItem("k3", "com.app.3", "App 3", "Title 3", "Body 3", 200L),
+            NotificationSummaryItem("k4", "com.app.4", "App 4", "Title 4", "Body 4", 100L),
+        )
+        provideComposable {
+            NotificationsGlanceTile(
+                appearance = appearance,
+                notifications = items,
+                listenerConnected = true,
+                appWidgetId = 0,
+                tileId = "notif_cols",
+                sizeClass = TileSizeClass.fromDimensions(240f, 140f),
+                notificationsConfig = NotificationsTileConfig(columnsOverride = 2),
+            )
+        }
+        val grid = TileSizeClass.fromDimensions(240f, 140f).metrics().computeAutoNotificationGrid(columnsOverride = 2)
+        assertTrue(grid.cols == 2)
+        onNode(hasText("2")).assertExists()
+    }
 }

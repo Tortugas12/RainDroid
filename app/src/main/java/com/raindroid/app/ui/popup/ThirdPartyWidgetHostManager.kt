@@ -1,5 +1,6 @@
 package com.raindroid.app.ui.popup
 
+import android.app.Activity
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
@@ -7,6 +8,7 @@ import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 
 /**
  * Manages RainDroid's dedicated AppWidgetHost (HOST_ID = 0x5241494E) for embedding live
@@ -52,23 +54,47 @@ class ThirdPartyWidgetHostManager(
         }.getOrNull()
     }
 
-    fun createPickIntent(appWidgetId: Int): Intent {
-        return Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).apply {
-            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-        }
+    fun listInstalledProviders(): List<AppWidgetProviderInfo> {
+        return runCatching {
+            appWidgetManager.installedProviders.filter { it.provider.packageName != appCtx.packageName }
+        }.getOrDefault(emptyList())
+    }
+
+    fun findProvider(component: ComponentName): AppWidgetProviderInfo? {
+        return runCatching {
+            appWidgetManager.installedProviders.firstOrNull { it.provider == component }
+        }.getOrNull()
     }
 
     fun bindIfAllowedOrCreateIntent(
         appWidgetId: Int,
-        provider: ComponentName,
+        info: AppWidgetProviderInfo,
     ): Intent? {
-        val allowed = runCatching { appWidgetManager.bindAppWidgetIdIfAllowed(appWidgetId, provider) }
-            .getOrDefault(false)
+        val allowed = runCatching {
+            appWidgetManager.bindAppWidgetIdIfAllowed(appWidgetId, info.profile, info.provider, null)
+        }.getOrDefault(false)
         if (allowed) return null
         return Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-            putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, provider)
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile)
         }
+    }
+
+    fun requiresConfiguration(info: AppWidgetProviderInfo): Boolean {
+        if (info.configure == null) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val optional = (info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) != 0
+            if (optional) return false
+        }
+        return true
+    }
+
+    fun startConfigureActivity(activity: Activity, appWidgetId: Int, requestCode: Int): Boolean {
+        return runCatching {
+            appWidgetHost.startAppWidgetConfigureActivityForResult(activity, appWidgetId, 0, requestCode, null)
+            true
+        }.getOrDefault(false)
     }
 
     fun createConfigureIntent(appWidgetId: Int, info: AppWidgetProviderInfo): Intent? {

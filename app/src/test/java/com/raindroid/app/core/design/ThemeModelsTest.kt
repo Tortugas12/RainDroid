@@ -207,4 +207,50 @@ class ThemeModelsTest {
         assertNull(cleared?.borderWidthDp)
         assertNull(cleared?.backgroundAlpha)
     }
+
+    @Test
+    fun headerOverrideIsLayoutPreferenceAndPreservedByClearAndApplyAll() {
+        val headerOnly = CardStyleOverride(showHeaderOverride = true)
+        assertFalse(headerOnly.hasVisualOverrides())
+
+        val hiddenHeader = CardStyleOverride(
+            showHeaderOverride = false,
+            surfaceStyle = SurfaceStyle.SOLID_CARD,
+        )
+        assertTrue(hiddenHeader.hasVisualOverrides())
+        assertEquals(false, hiddenHeader.clearedVisualOverrides()?.showHeaderOverride)
+
+        val spec = GridCanvasSpec(
+            tiles = listOf(
+                GridTileSpec(
+                    id = "t1",
+                    moduleType = WidgetModuleType.CLOCK,
+                    col = 0,
+                    row = 0,
+                    styleOverride = CardStyleOverride(
+                        showHeaderOverride = false,
+                        customTitle = "Clock",
+                        textScale = TextScaleChoice.LARGE,
+                        meterStyle = MeterStyle.CIRCULAR_GAUGE,
+                        horizontalAlignment = HorizontalAlignChoice.CENTER,
+                    ),
+                ),
+            ),
+        )
+        val applied = GridLayoutReducer.applyCardVisualStyleToAll(
+            spec,
+            CardStyleOverride(
+                surfaceStyle = SurfaceStyle.FROSTED_GLASS,
+                showHeaderOverride = true,
+                customTitle = "Ignored",
+            ),
+        )
+        val result = applied.tiles.first().styleOverride
+        assertEquals(SurfaceStyle.FROSTED_GLASS, result?.surfaceStyle)
+        assertEquals(false, result?.showHeaderOverride)
+        assertEquals("Clock", result?.customTitle)
+        assertEquals(TextScaleChoice.LARGE, result?.textScale)
+        assertEquals(MeterStyle.CIRCULAR_GAUGE, result?.meterStyle)
+        assertEquals(HorizontalAlignChoice.CENTER, result?.horizontalAlignment)
+    }
 }

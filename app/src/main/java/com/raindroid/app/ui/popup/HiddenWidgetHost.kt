@@ -133,7 +133,12 @@ fun ExternalAppWidgetHostPanel(
             }
         } else {
             Spacer(modifier = Modifier.height(6.dp))
-            val targetHeightDp = providerInfo.minHeight.coerceIn(140, 320)
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val targetHeightDp = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && providerInfo.targetCellHeight > 0) {
+                (providerInfo.targetCellHeight * 74).coerceIn(140, 320)
+            } else {
+                with(density) { providerInfo.minHeight.toDp().value.toInt() }.coerceIn(140, 320)
+            }
             androidx.compose.ui.viewinterop.AndroidView(
                 modifier = Modifier
                     .fillMaxWidth()

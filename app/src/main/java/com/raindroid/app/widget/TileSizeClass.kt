@@ -142,7 +142,10 @@ data class TileMetrics(
         return byWidth.coerceAtMost(maxAvailable.coerceAtLeast(0))
     }
 
-    fun computeAutoDockGrid(showLabels: Boolean): AutoDockGrid {
+    fun computeAutoDockGrid(
+        showLabels: Boolean,
+        columnsOverride: Int? = null,
+    ): AutoDockGrid {
         val pillWidthDp = scaledDp(58f, 48f, 70f)
         val shelfPadH = 14f
         val shelfPadV = if (isUltraCompactHeight) 8f else 14f
@@ -151,37 +154,41 @@ data class TileMetrics(
         val labelH = if (showLabels && innerHeightDp >= 88f) 15f else 0f
         val gap = 6f
 
-        val maxCols = ((availW + gap) / (34f + gap)).toInt().coerceIn(1, 6)
-        val maxRows = ((availH + gap) / (34f + labelH + gap)).toInt().coerceIn(1, 4)
-
-        val cellW = (availW - gap * (maxCols - 1)) / maxCols.toFloat()
+        val cols = columnsOverride?.coerceIn(2, 6)
+            ?: ((availW + gap) / (34f + gap)).toInt().coerceIn(1, 6)
+        val cellW = (availW - gap * (cols - 1)) / cols.toFloat()
+        val targetTile = cellW.coerceIn(32f, 52f)
+        val maxRows = ((availH + gap) / (targetTile + labelH + gap)).toInt().coerceIn(1, 6)
         val cellH = (availH - gap * (maxRows - 1)) / maxRows.toFloat() - labelH
-        val tileSize = minOf(cellW, cellH).coerceIn(32f, 62f)
+        val tileSize = minOf(cellW, cellH).coerceIn(32f, 52f)
         return AutoDockGrid(
-            cols = maxCols,
+            cols = cols,
             rows = maxRows,
             tileSizeDp = tileSize,
             pillWidthDp = pillWidthDp,
         )
     }
 
-    fun computeAutoNotificationGrid(): AutoNotificationGrid {
+    fun computeAutoNotificationGrid(
+        columnsOverride: Int? = null,
+    ): AutoNotificationGrid {
         val gap = 6f
         val availW = innerWidthDp.coerceAtLeast(36f)
         val availH = innerHeightDp.coerceAtLeast(32f)
 
-        val maxCols = ((availW + gap) / (36f + gap)).toInt().coerceIn(1, 6)
-        val maxRows = ((availH + gap) / (36f + gap)).toInt().coerceIn(1, 4)
-
-        val cellW = (availW - gap * (maxCols - 1)) / maxCols.toFloat()
+        val cols = columnsOverride?.coerceIn(2, 6)
+            ?: ((availW + gap) / (38f + gap)).toInt().coerceIn(1, 6)
+        val cellW = (availW - gap * (cols - 1)) / cols.toFloat()
+        val targetTile = cellW.coerceIn(32f, 52f)
+        val maxRows = ((availH + gap) / (targetTile + gap)).toInt().coerceIn(1, 6)
         val cellH = (availH - gap * (maxRows - 1)) / maxRows.toFloat()
-        val slotSize = minOf(cellW, cellH).coerceIn(32f, 56f)
-        val iconSize = (slotSize * 0.72f).coerceIn(24f, 40f)
-        val badgeTextSp = (slotSize * 0.22f).coerceIn(8.5f, 11.5f)
+        val tileSize = minOf(cellW, cellH).coerceIn(32f, 52f)
+        val iconSize = (tileSize * 0.72f).coerceIn(22f, 38f)
+        val badgeTextSp = (tileSize * 0.22f).coerceIn(8.5f, 11.5f)
         return AutoNotificationGrid(
-            cols = maxCols,
+            cols = cols,
             rows = maxRows,
-            slotSizeDp = slotSize,
+            slotSizeDp = tileSize,
             iconSizeDp = iconSize,
             badgeTextSp = badgeTextSp,
         )

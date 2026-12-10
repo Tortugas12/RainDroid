@@ -20,6 +20,7 @@ data class NotificationSummaryItem(
     val postTimeEpochMs: Long,
     val isRedacted: Boolean = false,
     val isClearable: Boolean = true,
+    val shadeRank: Int = Int.MAX_VALUE,
 )
 
 data class NotificationAppGroup(
@@ -27,6 +28,7 @@ data class NotificationAppGroup(
     val appLabel: String,
     val items: List<NotificationSummaryItem>,
     val latestPostTimeEpochMs: Long,
+    val bestShadeRank: Int = Int.MAX_VALUE,
 ) {
     val count: Int get() = items.size
     val latestItem: NotificationSummaryItem get() = items.first()
@@ -62,7 +64,10 @@ object NotificationFilterEngine {
                     item
                 }
             }
-            .sortedByDescending { it.postTimeEpochMs }
+            .sortedWith(
+                compareBy<NotificationSummaryItem> { it.shadeRank }
+                    .thenByDescending { it.postTimeEpochMs },
+            )
     }
 
     fun groupByApp(items: List<NotificationSummaryItem>): List<NotificationAppGroup> {
@@ -70,17 +75,22 @@ object NotificationFilterEngine {
         return items
             .groupBy { it.packageName }
             .map { (pkg, pkgItems) ->
-                val sorted = pkgItems.sortedByDescending { it.postTimeEpochMs }
+                val sorted = pkgItems.sortedWith(
+                    compareBy<NotificationSummaryItem> { it.shadeRank }
+                        .thenByDescending { it.postTimeEpochMs },
+                )
                 val latest = sorted.first()
                 NotificationAppGroup(
                     packageName = pkg,
                     appLabel = latest.appLabel,
                     items = sorted,
-                    latestPostTimeEpochMs = latest.postTimeEpochMs,
+                    latestPostTimeEpochMs = sorted.maxOf { it.postTimeEpochMs },
+                    bestShadeRank = sorted.minOf { it.shadeRank },
                 )
             }
             .sortedWith(
-                compareByDescending<NotificationAppGroup> { it.latestPostTimeEpochMs }
+                compareBy<NotificationAppGroup> { it.bestShadeRank }
+                    .thenByDescending { it.latestPostTimeEpochMs }
                     .thenBy { it.packageName },
             )
     }
@@ -105,9 +115,13 @@ class NotificationSummaryRepository(
         onUpdatedCallback = callback
     }
 
-    fun onActiveNotificationsUpdated(active: Array<StatusBarNotification>?) {
+    fun onActiveNotificationsUpdated(
+        active: Array<StatusBarNotification>?,
+        rankingMap: android.service.notification.NotificationListenerService.RankingMap? = null,
+    ) {
         val pm = context.packageManager
         val activeIntents = HashMap<String, PendingIntent>()
+        val ranking = android.service.notification.NotificationListenerService.Ranking()
         val parsed = active.orEmpty()
             .filter { sbn ->
                 val flags = sbn.notification.flags
@@ -127,6 +141,11 @@ class NotificationSummaryRepository(
                 sbn.notification.contentIntent?.let { pi ->
                     activeIntents[sbn.key] = pi
                 }
+                val rank = if (rankingMap != null && rankingMap.getRanking(sbn.key, ranking)) {
+                    ranking.rank
+                } else {
+                    Int.MAX_VALUE
+                }
                 NotificationSummaryItem(
                     key = sbn.key,
                     packageName = sbn.packageName,
@@ -135,10 +154,14 @@ class NotificationSummaryRepository(
                     preview = text,
                     postTimeEpochMs = sbn.postTime,
                     isClearable = sbn.isClearable,
+                    shadeRank = rank,
                 )
             }
             .distinctBy { it.key }
-            .sortedByDescending { it.postTimeEpochMs }
+            .sortedWith(
+                compareBy<NotificationSummaryItem> { it.shadeRank }
+                    .thenByDescending { it.postTimeEpochMs },
+            )
 
         contentIntents.clear()
         contentIntents.putAll(activeIntents)

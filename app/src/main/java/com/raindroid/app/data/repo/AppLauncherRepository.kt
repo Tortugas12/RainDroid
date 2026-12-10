@@ -122,7 +122,7 @@ object FolderGridLayoutReducer {
         val sourceSlot = grid.indexOfFirst { it?.itemId == itemId }
         if (sourceSlot < 0 || sourceSlot == targetSlot) return items
 
-        val moving = grid[sourceSlot]!!
+        val moving = grid[sourceSlot] ?: return items
         val displaced = grid[targetSlot]
         grid[targetSlot] = moving.copy(gridSlot = targetSlot, sortOrder = targetSlot)
         grid[sourceSlot] = displaced?.copy(gridSlot = sourceSlot, sortOrder = sourceSlot)

@@ -93,6 +93,12 @@ data class QuickDockTileConfig(
     val cardStyle: QuickDockCardStyle = QuickDockCardStyle.LAUNCHER_STRIP,
     val maxSlots: Int = 8,
     val showAppLabels: Boolean = false,
+    val columnsOverride: Int? = null,
+)
+
+@Serializable
+data class NotificationsTileConfig(
+    val columnsOverride: Int? = null,
 )
 
 @Serializable
@@ -152,6 +158,12 @@ object TileConfigCodec {
             ?: QuickDockTileConfig()
 
     fun encodeQuickDock(cfg: QuickDockTileConfig): String = json.encodeToString(cfg)
+
+    fun decodeNotifications(raw: String?): NotificationsTileConfig =
+        raw?.let { runCatching { json.decodeFromString<NotificationsTileConfig>(it) }.getOrNull() }
+            ?: NotificationsTileConfig()
+
+    fun encodeNotifications(cfg: NotificationsTileConfig): String = json.encodeToString(cfg)
 
     fun decodeWeather(raw: String?): WeatherTileConfig =
         raw?.let { runCatching { json.decodeFromString<WeatherTileConfig>(it) }.getOrNull() }
@@ -448,11 +460,18 @@ object GridLayoutReducer {
         sourceOverride: CardStyleOverride?,
     ): GridCanvasSpec = spec.copy(
         tiles = spec.tiles.map { tile ->
-            val existingTitle = tile.styleOverride?.customTitle
+            val existing = tile.styleOverride
             val next = if (sourceOverride == null || !sourceOverride.hasVisualOverrides()) {
-                if (existingTitle != null) CardStyleOverride(customTitle = existingTitle) else null
+                existing?.clearedVisualOverrides()
             } else {
-                sourceOverride.copy(customTitle = existingTitle)
+                sourceOverride.copy(
+                    customTitle = existing?.customTitle,
+                    showHeaderOverride = existing?.showHeaderOverride,
+                    showHeader = existing?.showHeader ?: false,
+                    textScale = existing?.textScale,
+                    meterStyle = existing?.meterStyle,
+                    horizontalAlignment = existing?.horizontalAlignment ?: com.raindroid.app.core.design.HorizontalAlignChoice.START,
+                )
             }
             tile.copy(styleOverride = next)
         },

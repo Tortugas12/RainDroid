@@ -73,4 +73,23 @@ class NotificationFilterTest {
         assertEquals("99+", NotificationFilterEngine.formatBadgeCount(100))
         assertEquals("99+", NotificationFilterEngine.formatBadgeCount(240))
     }
+
+    @Test
+    fun applyAndGroupByAppOrderByShadeRankAscendingThenPostTimeDescending() {
+        val rankedItems = listOf(
+            NotificationSummaryItem("k_low", "com.low.app", "Low", "Newer Low", "Body", 900L, shadeRank = 5),
+            NotificationSummaryItem("k_high", "com.high.app", "High", "Older High", "Body", 100L, shadeRank = 1),
+            NotificationSummaryItem("k_mid", "com.mid.app", "Mid", "Mid", "Body", 500L, shadeRank = 3),
+        )
+        val filtered = NotificationFilterEngine.apply(
+            rawItems = rankedItems,
+            privacyMode = false,
+            filterMode = NotificationFilterMode.ALLOW_ALL_EXCEPT_BLOCKED,
+            filterPackages = emptySet(),
+        )
+        assertEquals(listOf("com.high.app", "com.mid.app", "com.low.app"), filtered.map { it.packageName })
+
+        val groups = NotificationFilterEngine.groupByApp(filtered)
+        assertEquals(listOf("com.high.app", "com.mid.app", "com.low.app"), groups.map { it.packageName })
+    }
 }
